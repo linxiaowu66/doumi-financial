@@ -12,9 +12,9 @@ import {
   Alert,
   Modal,
   List,
-  Spin,
   Tag,
   InputNumber,
+  Typography,
 } from "antd";
 import {
   FundOutlined,
@@ -24,16 +24,12 @@ import {
   LineChartOutlined,
   PlusOutlined,
   SyncOutlined,
-  RobotOutlined,
 } from "@ant-design/icons";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 import dayjs from "dayjs";
-import { analyzeStrategyWithAi, type AiProvider } from "@/lib/ai-client";
 
 interface DirectionSummary {
   id: number;
@@ -115,47 +111,13 @@ interface SignalExecution {
   executedAmount: number;
 }
 
-interface PortfolioRisk {
-  directionId: number;
-  directionName: string;
-  expectedAmount: number;
-  investedAmount: number;
-  marketValue: number;
-  budgetUsedPercent: number;
-  concentrationHHI: number;
-  categoryConcentrationHHI: number;
-  averageCorrelation: number | null;
-  highestCorrelation: number | null;
-  stressTests: Array<{ name: string; estimatedLoss: number; note: string }>;
-  signalCounts: Record<string, number>;
-  dataQuality: { totalFunds: number; heldFunds: number; freshFunds: number; insufficientFunds: number; staleMetadataFunds: number; categoryReviewFunds: number };
-}
-
-interface HouseholdStrategySummary {
-  combinedValue: number;
-  directionValue: number;
-  externalAccountValue: number;
-  unclassifiedExternalValue: number;
-  rows: Array<{ assetClass: string; value: number; percent: number }>;
-  accountsNeedingReview: Array<{ name: string; value: number; reason: string }>;
-  note: string;
-}
-
 interface InvestmentPlan {
   gate: "READY" | "REVIEW" | "BLOCKED";
   decision: string;
   guardrails: string[];
-  actions: Array<{ key: string; kind: "BUY" | "SELL" | "REVIEW"; title: string; amount: number; reason: string }>;
+  actions: Array<{ key: string; kind: "BUY" | "SELL" | "REVIEW"; title: string; amount: number; reason: string; fundId?: number }>;
   generatedAt: string;
 }
-
-const householdAssetLabels: Record<string, string> = {
-  EQUITY: "股票 / 权益",
-  FIXED_INCOME: "债券 / 固收",
-  GOLD: "黄金",
-  CASH_FLOW: "现金流 / 养老金",
-  OTHER: "待细分账户",
-};
 
 export default function HomePage() {
   const { message } = App.useApp();
@@ -168,15 +130,8 @@ export default function HomePage() {
   const [updateResults, setUpdateResults] = useState<UpdateResult[]>([]);
   const [showResultModal, setShowResultModal] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
-  const [strategyModalOpen, setStrategyModalOpen] = useState(false);
-  const [analyzingStrategy, setAnalyzingStrategy] = useState(false);
-  const [strategyReport, setStrategyReport] = useState<string | null>(null);
-  const [strategyHistory, setStrategyHistory] = useState<Array<{ id: number; content: string; createdAt: string }>>([]);
   const [fundSignals, setFundSignals] = useState<FundSignal[]>([]);
   const [signalExecutions, setSignalExecutions] = useState<Record<number, SignalExecution>>({});
-  const [portfolioRisks, setPortfolioRisks] = useState<PortfolioRisk[]>([]);
-  const [householdStrategy, setHouseholdStrategy] = useState<HouseholdStrategySummary | null>(null);
-  const [signalAsOfDate, setSignalAsOfDate] = useState<string | null>(null);
   const [investmentPlan, setInvestmentPlan] = useState<InvestmentPlan | null>(null);
   const displayLastTradeDate = summary?.lastTradeDate || "";
 
@@ -254,7 +209,7 @@ export default function HomePage() {
       okText: "开始更新",
       cancelText: "取消",
       onOk: () => {
-        return new Promise(async (resolve, reject) => {
+        return new Promise(async (resolve) => {
           setUpdating(true);
           setUpdateResults([]);
 
@@ -289,21 +244,12 @@ export default function HomePage() {
     });
   };
 
-  const loadStrategyHistory = async () => {
-    const response = await fetch("/api/strategy-analyses");
-    if (!response.ok) throw new Error("获取策略分析历史失败");
-    setStrategyHistory(await response.json());
-  };
-
   const loadFundSignals = async () => {
     try {
       const response = await fetch("/api/fund-signals");
       if (response.ok) {
         const result = await response.json();
         setFundSignals(result.signals ?? []);
-        setPortfolioRisks(result.portfolio ?? []);
-        setHouseholdStrategy(result.household ?? null);
-        setSignalAsOfDate(result.asOfDate ?? null);
         const executionResponse = await fetch(`/api/fund-signals/executions?date=${encodeURIComponent(dayjs().format("YYYY-MM-DD"))}`);
         if (executionResponse.ok) {
           const executions = await executionResponse.json() as SignalExecution[];
@@ -327,17 +273,6 @@ export default function HomePage() {
     }
   };
 
-  const saveVirtualSignal = async (item: FundSignal) => {
-    try {
-      const response = await fetch("/api/fund-signals/virtual-account", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fundId: item.fundId, signalDate: item.dataDate || signalAsOfDate || dayjs().subtract(1, "day").format("YYYY-MM-DD"), amount: item.actionAmount }) });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "记入虚拟账户失败");
-      message.success(`已将${item.action === "BUY" ? "买入" : "卖出"}信号记入虚拟账户`);
-    } catch (error) {
-      message.error(error instanceof Error ? error.message : "记入虚拟账户失败");
-    }
-  };
-
   const confirmSignalExecution = (item: FundSignal) => {
     let amount = item.actionAmount;
     Modal.confirm({
@@ -349,71 +284,6 @@ export default function HomePage() {
     });
   };
 
-  const actionableFundSignals = fundSignals.filter((item) => item.action !== "NONE" && item.actionAmount > 0);
-  const insufficientSignalCount = fundSignals.filter((item) => item.signal === "数据不足").length;
-
-  const handleOpenStrategyAnalysis = async () => {
-    setStrategyModalOpen(true);
-    setStrategyReport(null);
-    try {
-      await loadStrategyHistory();
-    } catch {
-      message.error("获取策略分析历史失败");
-    }
-  };
-
-  const handleStrategyAnalysis = async () => {
-    try {
-      setAnalyzingStrategy(true);
-      const [assetResults, alertsResponse, settingsResponse, summaryResponse] = await Promise.all([
-        Promise.all(
-          directions.map(async (direction) => {
-            const response = await fetch(`/api/investment-directions/${direction.id}/analyze`);
-            const data = await response.json();
-            if (!response.ok) throw new Error(data.error || "获取资产数据失败");
-            return data.accountData;
-          }),
-        ),
-        fetch("/api/investment-directions/alerts"),
-        fetch("/api/settings/system"),
-        fetch("/api/dashboard/summary"),
-      ]);
-      const alerts = await alertsResponse.json();
-      const settings = await settingsResponse.json();
-      const summaryData = await summaryResponse.json();
-      if (!alertsResponse.ok || !settingsResponse.ok || !summaryResponse.ok) throw new Error("获取策略分析数据失败");
-
-      const provider = (settings.ai_provider || "gemini") as AiProvider;
-      const report = await analyzeStrategyWithAi(provider, settings, {
-        generatedAt: new Date().toISOString(),
-        directions: assetResults,
-        alerts,
-        goal: {
-          annualTargetAmount: summaryData.annualTargetAmount,
-          yearProfit: summaryData.yearProfit,
-          targetGap: summaryData.targetGap,
-          remainingDays: summaryData.remainingDays,
-          requiredReturnRate: summaryData.requiredReturnRate,
-          currentValue: summaryData.totalCurrentValue,
-        },
-      });
-      if (typeof report !== "string" || !report.trim()) throw new Error("AI 未返回策略报告");
-
-      const saveResponse = await fetch("/api/strategy-analyses", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ content: report }),
-      });
-      if (!saveResponse.ok) throw new Error("策略报告生成成功，但保存失败");
-      setStrategyReport(report);
-      await loadStrategyHistory();
-      message.success("AI 策略分析完成");
-    } catch (error) {
-      message.error(error instanceof Error ? error.message : "AI 策略分析失败");
-    } finally {
-      setAnalyzingStrategy(false);
-    }
-  };
 
   if (status === "loading" || loading) {
     return <div style={{ textAlign: "center", padding: 40 }}>加载中...</div>;
@@ -439,13 +309,6 @@ export default function HomePage() {
               投资概览
             </h1>
             <Space wrap>
-              <Button
-                icon={<RobotOutlined />}
-                onClick={handleOpenStrategyAnalysis}
-                block={isMobile}
-              >
-                AI 策略分析
-              </Button>
               <Button
                 type="primary"
                 icon={<SyncOutlined spin={updating} />}
@@ -551,63 +414,14 @@ export default function HomePage() {
           >
             <Alert type={investmentPlan.gate === "BLOCKED" ? "warning" : investmentPlan.gate === "READY" ? "success" : "info"} showIcon message={investmentPlan.decision} />
             {investmentPlan.guardrails.length > 0 && <div style={{ marginTop: 10, color: "#ad6800", fontSize: 12 }}>{investmentPlan.guardrails.join("；")}</div>}
-            {investmentPlan.actions.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无需要执行的动作" /> : <List size="small" style={{ marginTop: 10 }} dataSource={investmentPlan.actions} renderItem={(action) => <List.Item><List.Item.Meta title={<Space wrap><Tag color={action.kind === "BUY" ? "green" : action.kind === "SELL" ? "red" : "orange"}>{action.kind === "BUY" ? "买入" : action.kind === "SELL" ? "卖出" : "复核"}</Tag><span>{action.title}</span>{action.amount > 0 && <span>¥{action.amount.toLocaleString()}</span>}</Space>} description={action.reason} /></List.Item>} />}
+            {investmentPlan.actions.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无需要执行的动作" /> : <List size="small" style={{ marginTop: 10 }} dataSource={investmentPlan.actions} renderItem={(action) => {
+              const signal = action.fundId ? fundSignals.find((item) => item.fundId === action.fundId) : null;
+              const execution = action.fundId ? signalExecutions[action.fundId] : null;
+              return <List.Item actions={signal && !execution ? [<Button key="execute" size="small" onClick={() => confirmSignalExecution(signal)}>记录执行</Button>, <Button key="skip" size="small" onClick={() => void saveSignalExecution(signal, "SKIPPED", 0)}>跳过</Button>] : execution ? [<Tag key="status" color={execution.status === "SKIPPED" ? "default" : "blue"}>{execution.status === "SKIPPED" ? "已跳过" : `已记录 ¥${execution.executedAmount.toLocaleString()}`}</Tag>] : []}>
+                <List.Item.Meta title={<Space wrap><Tag color={action.kind === "BUY" ? "green" : action.kind === "SELL" ? "red" : "orange"}>{action.kind === "BUY" ? "买入" : action.kind === "SELL" ? "卖出" : "复核"}</Tag><span>{action.title}</span>{action.amount > 0 && <span>¥{action.amount.toLocaleString()}</span>}</Space>} description={action.reason} />
+              </List.Item>;
+            }} />}
             <div style={{ color: "#999", fontSize: 12, marginTop: 8 }}>规则先于观点：先检查现金安全垫与数据完整性，再按优先级分批执行；这里是决策参考，不会自动下单。</div>
-          </Card>
-        )}
-
-        <Card title="今日基金信号" extra={<span style={{ color: "#999", fontSize: 12 }}>T-1：{signalAsOfDate || "暂无"}</span>} style={{ marginBottom: isMobile ? 16 : 24 }}>
-          {fundSignals.length === 0 ? <Empty description="暂无 T-1 信号数据，请先同步基金净值" image={Empty.PRESENTED_IMAGE_SIMPLE} /> : actionableFundSignals.length === 0 ? (
-            <Alert type="success" showIcon message={`已评估 ${fundSignals.length} 只基金，当前没有明确买入或卖出信号`} description={insufficientSignalCount > 0 ? `${insufficientSignalCount} 只基金历史数据不足；暂缓加仓和持有状态已隐藏。` : "暂缓加仓和持有状态已隐藏，避免干扰你的每日决策。"} />
-          ) : (
-            <List size="small" dataSource={actionableFundSignals.sort((a, b) => b.signalRank - a.signalRank).slice(0, 8)} renderItem={(item) => (
-              <List.Item>
-                <List.Item.Meta title={`${item.fundName} · ${item.directionName}`} description={<span>{item.strategyType === "TREND" ? "高风险趋势" : "长期核心"} · 评分 {item.score}/100 · {item.reason} · T-1：{item.dataDate || "无"}</span>} />
-                <Space wrap>
-                  <Tag color={item.action === "SELL" ? "red" : "green"}>{item.action === "SELL" ? "卖出" : "买入"} ¥{item.actionAmount.toLocaleString()}</Tag>
-                  {signalExecutions[item.fundId]?.status === "EXECUTED" || signalExecutions[item.fundId]?.status === "PARTIAL" ? <Tag color="blue">已记录 ¥{signalExecutions[item.fundId].executedAmount.toLocaleString()}</Tag> : signalExecutions[item.fundId]?.status === "SKIPPED" ? <Tag>已跳过</Tag> : <><Button size="small" onClick={() => confirmSignalExecution(item)}>记录执行</Button><Button size="small" onClick={() => void saveSignalExecution(item, "SKIPPED", 0)}>跳过</Button></>}
-                  <Button size="small" onClick={() => void saveVirtualSignal(item)}>记入虚拟账户</Button>
-                </Space>
-              </List.Item>
-            )} />
-          )}
-          <div style={{ color: "#999", fontSize: 12, marginTop: 8 }}>仅使用最近一个完整交易日（T-1）及以前的净值；金额按目标缺口或当前市值分批取整，按订单本金估算，最终费用以交易平台为准，不执行自动交易。</div>
-        </Card>
-
-        {householdStrategy && (
-          <Card title="家庭资产策略底盘" style={{ marginBottom: isMobile ? 16 : 24 }}>
-            <Row gutter={[16, 16]}>
-              <Col xs={12} sm={6}><Statistic title="可见合计" value={householdStrategy.combinedValue} precision={0} prefix="¥" /></Col>
-              <Col xs={12} sm={6}><Statistic title="投资方向" value={householdStrategy.directionValue} precision={0} prefix="¥" /></Col>
-              <Col xs={12} sm={6}><Statistic title="外部账户" value={householdStrategy.externalAccountValue} precision={0} prefix="¥" /></Col>
-              <Col xs={12} sm={6}><Statistic title="待确认金额" value={householdStrategy.unclassifiedExternalValue} precision={0} prefix="¥" valueStyle={{ color: householdStrategy.unclassifiedExternalValue > 0 ? "#faad14" : undefined }} /></Col>
-            </Row>
-            <Space wrap style={{ marginTop: 12 }}>{householdStrategy.rows.map((row) => <Tag key={row.assetClass}>{householdAssetLabels[row.assetClass] || row.assetClass} {row.percent.toFixed(1)}%</Tag>)}</Space>
-            {householdStrategy.accountsNeedingReview.length > 0 && <Alert style={{ marginTop: 12 }} type="warning" showIcon message="有外部账户缺少底层持仓，暂不用于自动计算买卖金额" description={householdStrategy.accountsNeedingReview.map((item) => `${item.name} ¥${item.value.toLocaleString()}：${item.reason}`).join("；")} />}
-            <div style={{ color: "#999", fontSize: 12, marginTop: 8 }}>{householdStrategy.note}</div>
-          </Card>
-        )}
-
-        {portfolioRisks.length > 0 && (
-          <Card title="组合风险与数据质量" extra={<Link href="/alerts">查看策略与风险明细</Link>} style={{ marginBottom: isMobile ? 16 : 24 }}>
-            <Row gutter={[16, 16]}>
-              {portfolioRisks.map((portfolio) => (
-                <Col xs={24} lg={12} key={portfolio.directionId}>
-                  <Card size="small" title={portfolio.directionName}>
-                    <Row gutter={[12, 12]}>
-                      <Col span={8}><Statistic title="预算使用" value={portfolio.budgetUsedPercent} precision={1} suffix="%" /></Col>
-                      <Col span={8}><Statistic title="基金集中度 HHI" value={portfolio.concentrationHHI} precision={1} /></Col>
-                      <Col span={8}><Statistic title="平均相关性" value={portfolio.averageCorrelation ?? 0} precision={1} suffix={portfolio.averageCorrelation === null ? "不足" : "%"} /></Col>
-                    </Row>
-                    <div style={{ marginTop: 10, color: "#666", fontSize: 12 }}>
-                      当前持仓：{portfolio.dataQuality.heldFunds}/{portfolio.dataQuality.totalFunds} 只；持仓数据新鲜：{portfolio.dataQuality.freshFunds}/{portfolio.dataQuality.heldFunds} 只；官方资料待更新：{portfolio.dataQuality.staleMetadataFunds} 只；个人分类与官方分类有差异：{portfolio.dataQuality.categoryReviewFunds} 只。
-                    </div>
-                    <div style={{ marginTop: 6, color: "#666", fontSize: 12 }}>压力测试（情景估算，不是收益预测）：{portfolio.stressTests.map((test) => `${test.name}约 -¥${test.estimatedLoss.toLocaleString()}`).join("；")}</div>
-                  </Card>
-                </Col>
-              ))}
-            </Row>
-            <div style={{ color: "#999", fontSize: 12, marginTop: 8 }}>HHI 越高表示越集中；相关性越高表示基金可能同涨同跌。数据不足时不推断风险。</div>
           </Card>
         )}
 
@@ -1093,36 +907,6 @@ export default function HomePage() {
           </Row>
         </Card>
 
-        <Modal
-          title="AI 投资策略分析"
-          open={strategyModalOpen}
-          onCancel={() => setStrategyModalOpen(false)}
-          footer={null}
-          width={850}
-        >
-          <Button type="primary" icon={<RobotOutlined />} onClick={handleStrategyAnalysis} loading={analyzingStrategy}>
-            {analyzingStrategy ? "分析中..." : "生成今日策略分析"}
-          </Button>
-          <div className="markdown-body" style={{ maxHeight: "65vh", overflowY: "auto", marginTop: 20 }}>
-            {strategyReport ? (
-              <ReactMarkdown remarkPlugins={[remarkGfm]}>{strategyReport}</ReactMarkdown>
-            ) : analyzingStrategy ? (
-              <div style={{ textAlign: "center", padding: 32 }}><Spin tip="正在分析全部持仓和预警..." /></div>
-            ) : strategyHistory.length > 0 ? (
-              <List
-                header="历史策略报告"
-                dataSource={strategyHistory}
-                renderItem={(item) => (
-                  <List.Item>
-                    <Button type="link" onClick={() => setStrategyReport(item.content)}>
-                      {dayjs(item.createdAt).format("YYYY-MM-DD HH:mm:ss")}
-                    </Button>
-                  </List.Item>
-                )}
-              />
-            ) : <div style={{ color: "#999", marginTop: 20 }}>暂无策略分析报告</div>}
-          </div>
-        </Modal>
       </div>
 
       {/* 更新结果 Modal */}

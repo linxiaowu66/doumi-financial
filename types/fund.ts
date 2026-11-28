@@ -36,6 +36,10 @@ export interface Fund {
   metadataAsOf?: string | null;
   metadataFetchedAt?: string | null;
   metadataJson?: string | null;
+  purchaseStatus?: "OPEN" | "LIMITED" | "SUSPENDED" | "UNKNOWN" | null;
+  purchaseLimit?: number | null;
+  purchaseLimitAsOf?: string | null;
+  purchaseLimitSource?: string | null;
   direction: {
     id: number;
     name: string;

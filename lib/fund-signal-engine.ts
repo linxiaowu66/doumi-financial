@@ -3,6 +3,7 @@ import { calcFundSnapshot } from "@/lib/fund-daily-profit";
 import { classifyFundAsset, type FundAssetClass } from "@/lib/fund-asset-classification";
 import { allocationCategoryForPlatform } from "@/lib/household-assets";
 import { normalizeQiemanHoldingClass } from "@/lib/qieman-client";
+import type { PurchaseStatus } from "@/lib/fund-metadata";
 
 type HistoryPoint = { date: string; value: number };
 export type SignalAction = "BUY" | "SELL" | "NONE";
@@ -58,6 +59,10 @@ export type FundSignal = {
   metadataFresh: boolean;
   metadataCategory: string | null;
   assetClass: FundAssetClass;
+  purchaseStatus: PurchaseStatus;
+  purchaseLimit: number | null;
+  purchaseRestrictionFresh: boolean;
+  purchaseBlocked: boolean;
 };
 
 export type PortfolioRisk = {
@@ -82,6 +87,21 @@ export type FundSignalResult = { generatedAt: string; asOfDate: string; signals:
 const pct = (value: number) => Number(value.toFixed(2));
 const average = (values: number[]) => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
 const money = (value: number) => Math.max(0, Math.floor(value / 100) * 100);
+const MIN_EFFECTIVE_PURCHASE_LIMIT = 1000;
+
+export function isPurchaseBlocked(status: PurchaseStatus | null | undefined, limit: number | null | undefined, fresh: boolean): boolean {
+  if (!fresh || !status) return true;
+  return status === "SUSPENDED" || status === "UNKNOWN" || (status === "LIMITED" && (limit === null || limit < MIN_EFFECTIVE_PURCHASE_LIMIT));
+}
+
+/** Buy budget follows cumulative cost; market value is only for allocation and risk views. */
+export function calculateCategoryBuyGap(targetAmount: number, categoryHoldingCost: number): number {
+  return Math.max(0, targetAmount - categoryHoldingCost);
+}
+
+export function shouldSellOnTrendBreak(marketValue: number, holdingCost: number, confirmedTrendBreak: boolean): boolean {
+  return confirmedTrendBreak && holdingCost > 0 && marketValue > holdingCost;
+}
 
 function classifyExternalAsset(asset: { name: string; platform: string; strategyName: string | null; remark: string | null }): { assetClass: FundAssetClass | "CASH_FLOW"; review: boolean; reason?: string } {
   const text = `${asset.name} ${asset.remark ?? ""}`;
@@ -139,7 +159,17 @@ function dayKey(date: Date) {
 }
 
 function isTrendAsset(strategyType: string | null | undefined, category: string | null) {
-  return strategyType === "TREND" || /高风险|创业|科创/.test(category ?? "");
+  // 分类描述资产，strategyType 才决定交易方式；不能把“成长/创业”文字自动当成趋势策略。
+  return strategyType === "TREND";
+}
+
+function daysSince(date: Date | undefined, now = new Date()) {
+  if (!date) return Infinity;
+  return Math.max(0, Math.floor((now.getTime() - date.getTime()) / 86400000));
+}
+
+function latestBuyDate(transactions: Array<{ type: string; date: Date }>) {
+  return transactions.filter((item) => item.type === "BUY").at(-1)?.date;
 }
 
 function correlation(left: Map<string, number>, right: Map<string, number>) {
@@ -226,6 +256,10 @@ export async function buildFundSignalResult(userId: number): Promise<FundSignalR
       const stale = dataAgeDays !== null && dataAgeDays > 5;
       const metadataFetchedAt = fund.metadataFetchedAt?.getTime() ?? 0;
       const metadataFresh = metadataFetchedAt > 0 && Date.now() - metadataFetchedAt < 180 * 86400000;
+      const purchaseRestrictionFresh = !!fund.purchaseLimitAsOf && Date.now() - fund.purchaseLimitAsOf.getTime() < 3 * 86400000;
+      const purchaseStatus = (fund.purchaseStatus as PurchaseStatus | null) ?? null;
+      const purchaseLimit = fund.purchaseLimit === null || fund.purchaseLimit === undefined ? null : Number(fund.purchaseLimit);
+      const purchaseBlocked = isPurchaseBlocked(purchaseStatus, purchaseLimit, purchaseRestrictionFresh);
       const metadataCategory = fund.actualCategory ?? null;
       const categoryReview = classification.categoryReview;
       const below20 = ma20 !== null && latest < ma20;
@@ -234,6 +268,7 @@ export async function buildFundSignalResult(userId: number): Promise<FundSignalR
       const highDrawdown = drawdown >= 15;
       const riskElevated = volatility20 !== null && volatility20 >= 35;
       const holdingTrendAsset = tactical && holdingCost > 0 && marketValue > 1;
+      const sellOnTrendBreak = holdingTrendAsset && shouldSellOnTrendBreak(marketValue, holdingCost, confirmedTrendBreak);
       const trendScore = ma60 === null ? 10 : latest > ma20! && latest > ma60 ? 30 : latest > ma60 ? 20 : latest > ma20! ? 10 : 0;
       const momentumScore = (return20 ?? 0) > 0 && (return60 ?? 0) > 0 ? 20 : (return20 ?? 0) > 0 || (return60 ?? 0) > 0 ? 10 : 0;
       const riskScore = drawdown < 8 && (volatility20 ?? 0) < 20 ? 20 : drawdown < 15 && (volatility20 ?? 0) < 35 ? 12 : drawdown < 25 ? 5 : 0;
@@ -243,10 +278,15 @@ export async function buildFundSignalResult(userId: number): Promise<FundSignalR
       const score = Object.values(scoreBreakdown).reduce((sum, value) => sum + value, 0);
       const categoryMarketValue = categoryMarketValues.get(fund.category ?? "未分类") ?? 0;
       const targetAmount = expectedAmount > 0 && targetPercent !== null ? expectedAmount * targetPercent / 100 : 0;
-      const categoryGap = Math.max(0, targetAmount - categoryMarketValue);
-      const recoveryBuy = categoryGap > 0 && drawdown >= 12 && latest > (ma20 ?? latest) && (return5 ?? 0) > 0;
-      const trendBuy = categoryGap > 0 && latest > (ma20 ?? latest) && (ma60 === null || latest > ma60) && (return20 ?? 0) > 0;
-      const buyReady = enoughData && !stale && targetPercent !== null && targetPercent > 0 && !confirmedTrendBreak && (recoveryBuy || trendBuy);
+      const categoryBuyGap = calculateCategoryBuyGap(targetAmount, categoryHoldingCosts.get(fund.category ?? "未分类") ?? 0);
+      const lastBuy = latestBuyDate(fund.transactions);
+      const spaceBuy = categoryBuyGap > 0 && drawdown >= 12;
+      const timeBuy = categoryBuyGap > 0 && daysSince(lastBuy) >= 30;
+      const rightSideBuy = categoryBuyGap > 0 && latest > (ma20 ?? latest) && (ma60 === null || latest > ma60) && (return20 ?? 0) > 0;
+      const strategyBuyReady = enoughData && !stale && targetPercent !== null && targetPercent > 0 && (
+        tactical ? !confirmedTrendBreak && rightSideBuy : spaceBuy || timeBuy
+      );
+      const buyReady = strategyBuyReady && !purchaseBlocked;
       let buyCandidate: (typeof buyCandidates)[number] | null = null;
       let signal = "持有";
       let signalRank = 0;
@@ -257,40 +297,55 @@ export async function buildFundSignalResult(userId: number): Promise<FundSignalR
       } else if (stale) {
         signal = "数据过旧";
         reasons.push(`最新净值为 ${dataDate}，请先同步净值`);
-      } else if (holdingTrendAsset && confirmedTrendBreak) {
-        signal = "分批卖出";
+      } else if (sellOnTrendBreak) {
+        signal = "盈利减仓";
         signalRank = 4;
-        reasons.push("连续跌破 20 日均线、20 日均线低于 60 日均线");
+        reasons.push("持仓已有盈利，且连续跌破 20 日均线、20 日均线低于 60 日均线");
+      } else if (holdingTrendAsset && confirmedTrendBreak) {
+        signal = "趋势破坏，暂不减仓";
+        signalRank = 2;
+        reasons.push(`趋势已确认破坏，但当前持仓仍亏损 ¥${Math.abs(marketValue - holdingCost).toFixed(0)}，按盈利后减仓规则继续观察`);
       } else if (holdingTrendAsset && (highDrawdown || (below20 && (return20 ?? 0) < 0) || (riskElevated && mediumTrendBreak))) {
         signal = "减仓观察";
         signalRank = 3;
         if (highDrawdown) reasons.push(`距离历史高点回撤 ${drawdown.toFixed(1)}%`);
         if (below20) reasons.push("低于 20 日均线且近 20 日为负");
         if (riskElevated) reasons.push(`20 日年化波动率 ${volatility20!.toFixed(1)}%`);
-      } else if (below20 && (return5 ?? 0) < 0) {
+      } else if (below20 && (return5 ?? 0) < 0 && tactical) {
         signal = "暂缓加仓";
         signalRank = 2;
         reasons.push("低于 20 日均线且短期趋势转弱");
+      } else if (strategyBuyReady && purchaseBlocked) {
+        signal = purchaseRestrictionFresh ? "申购受限" : "申购待核实";
+        signalRank = 2;
+        if (!purchaseRestrictionFresh) reasons.push("申购状态资料超过 3 天未更新，先同步基金资料");
+        else if (purchaseStatus === "SUSPENDED") reasons.push("当前暂停申购，跳过本次买入计划");
+        else if (purchaseStatus === "LIMITED") reasons.push(`单日限购 ¥${purchaseLimit?.toLocaleString() ?? "未知"}，低于最低有效建仓额度 ¥${MIN_EFFECTIVE_PURCHASE_LIMIT.toLocaleString()}，跳过本次买入计划`);
+        else reasons.push("申购状态未确认，跳过本次买入计划");
       } else if (buyReady) {
-        reasons.push(recoveryBuy ? "历史回撤后重新站上 20 日均线，短期动能恢复" : "短期和中期趋势没有明显破坏，且分类仍有目标缺口");
+        const buyMode = tactical ? "右侧趋势确认买入" : spaceBuy ? "左侧回撤空间买入" : "时间分批买入";
+        reasons.push(buyMode);
+        if (!tactical && spaceBuy) reasons.push(`距离历史高点回撤 ${drawdown.toFixed(1)}%`);
+        if (!tactical && !spaceBuy) reasons.push(`距离上次买入 ${daysSince(lastBuy)} 天`);
         reasons.push(`综合评分 ${score}/100`);
-        reasons.push(`分类当前市值占预期 ${expectedAmount > 0 ? (categoryMarketValue / expectedAmount * 100).toFixed(1) : "0.0"}%，目标缺口约 ¥${categoryGap.toFixed(0)}`);
-        buyCandidate = { fundId: fund.id, gap: categoryGap, priority: recoveryBuy ? 3 : tactical ? 2 : 1, reason: reasons.join("；") };
+        reasons.push(`分类当前市值占预期 ${expectedAmount > 0 ? (categoryMarketValue / expectedAmount * 100).toFixed(1) : "0.0"}%，投入缺口约 ¥${categoryBuyGap.toFixed(0)}`);
+        buyCandidate = { fundId: fund.id, gap: categoryBuyGap, priority: spaceBuy ? 3 : tactical ? 2 : 1, reason: reasons.join("；") };
         buyCandidates.push(buyCandidate);
       } else {
-        reasons.push(tactical ? "趋势暂未触发退出条件" : "核心资产按长期持有规则观察");
+        reasons.push(targetPercent !== null && targetAmount > 0 && categoryBuyGap <= 0 ? "该分类已达到预计投入上限，市值下跌不触发补仓" : tactical ? "趋势暂未触发退出条件" : "核心资产按长期持有规则观察");
       }
       if (!metadataFresh) reasons.push("基金官方资料超过 180 天未更新");
       if (categoryReview) reasons.push(`个人分类与官方分类可能不一致（${metadataCategory}）`);
       const signalItem: FundSignal = {
         fundId: fund.id, fundCode: fund.code, fundName: fund.name, directionId: direction.id, directionName: direction.name,
-        strategyType: tactical ? "TREND" : "CORE", action: signal === "分批卖出" ? "SELL" : "NONE", actionAmount: signal === "分批卖出" ? money(marketValue * 0.25) : 0, signal, signalRank, score, scoreBreakdown, reason: reasons.join("；"), trend: below20 ? "弱于20日均线" : "高于20日均线",
+        strategyType: tactical ? "TREND" : "CORE", action: signal === "盈利减仓" ? "SELL" : "NONE", actionAmount: signal === "盈利减仓" ? money(marketValue * 0.25) : 0, signal, signalRank, score, scoreBreakdown, reason: reasons.join("；"), trend: below20 ? "弱于20日均线" : "高于20日均线",
         latestNetWorth: latest || null, return5: pct(return5 ?? 0), return20: pct(return20 ?? 0), return60: pct(return60 ?? 0), marketValue: pct(marketValue), holdingCost: pct(holdingCost), weight: pct(investedPercent), marketWeight: 0, targetPercent,
         ma20: ma20 === null ? null : pct(ma20), ma60: ma60 === null ? null : pct(ma60), volatility20: volatility20 === null ? null : pct(volatility20), currentDrawdown: pct(drawdown), maxDrawdown: pct(historicalMaxDrawdown), dataPoints: history.length, dataDate, dataFresh: !stale, metadataFresh, metadataCategory, assetClass: classification.assetClass,
+        purchaseStatus: purchaseStatus ?? "UNKNOWN", purchaseLimit, purchaseRestrictionFresh, purchaseBlocked,
       };
       if (buyCandidate) buyCandidate.item = signalItem;
       if (signalItem.action === "SELL" && signalItem.actionAmount > 0) {
-        signalItem.reason = `${signalItem.reason}；建议卖出约 ¥${signalItem.actionAmount.toLocaleString()}（当前市值的 25%，分批执行）`;
+        signalItem.reason = `${signalItem.reason}；建议卖出约 ¥${signalItem.actionAmount.toLocaleString()}（当前市值的 25%，盈利后分批执行）`;
       }
       directionSignals.push(signalItem);
       if (holdingCost > 0 && marketValue > 1) series.set(fund.id, dailyReturns(history));

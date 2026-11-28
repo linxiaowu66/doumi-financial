@@ -1,0 +1,5 @@
+- [x] Normalize active direction names and category targets.
+- [x] Mark trend satellites and keep core funds on time/space accumulation rules.
+- [x] Persist the household allocation policy.
+- [x] Update signal engine and tests for time/space/right-side actions.
+- [x] Run typecheck, diff checks, tests, and CodeGraph sync.

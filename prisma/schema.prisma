@@ -307,6 +307,10 @@ model Fund {
   metadataAsOf         String? // 资料披露日期
   metadataFetchedAt    DateTime? // 最近同步时间
   metadataJson         String?   @db.LongText // 资产配置、前十大持仓等公开资料快照
+  purchaseStatus       String? // OPEN、LIMITED、SUSPENDED、UNKNOWN
+  purchaseLimit        Decimal? @db.Decimal(15, 2) // 单日累计申购上限（元）
+  purchaseLimitAsOf    DateTime? // 申购限制资料抓取时间
+  purchaseLimitSource  String? // 申购限制资料来源
 
   createdAt           DateTime                  @default(now())
   updatedAt           DateTime                  @updatedAt

@@ -29,6 +29,10 @@ export interface InvestmentPlanInput {
     reason: string;
     dataFresh: boolean;
     dataPoints: number;
+    purchaseBlocked?: boolean;
+    purchaseStatus?: string;
+    purchaseLimit?: number | null;
+    purchaseRestrictionFresh?: boolean;
   }>;
 }
 
@@ -60,29 +64,42 @@ export function buildInvestmentPlan(input: InvestmentPlanInput, generatedAt = ne
   if (classificationBlocked) guardrails.push(`有 ¥${input.household.unclassifiedExternalValue.toLocaleString()} 外部资产未完成底层分类`);
   const hasStaleSignals = input.signals.some((item) => item.action !== "NONE" && (!item.dataFresh || item.dataPoints < 20));
   if (hasStaleSignals) guardrails.push("部分信号数据不足或过旧，执行前先更新净值");
+  if (input.signals.some((item) => item.purchaseBlocked && item.signal === "申购待核实")) guardrails.push("部分基金申购限制资料超过 3 天未更新，先同步基金资料");
 
   const actions: InvestmentPlanAction[] = [];
   for (const signal of input.signals.filter((item) => item.action !== "NONE" && item.actionAmount > 0)) {
-    if (signal.action === "BUY" && (cashBlocked || classificationBlocked)) continue;
+    if (signal.action === "BUY" && (cashBlocked || classificationBlocked || hasStaleSignals)) continue;
+    if (signal.action === "SELL" && hasStaleSignals) continue;
+    const signalTitle = signal.action === "SELL"
+      ? signal.signal === "盈利减仓" ? "盈利减仓" : "卖出观察"
+      : signal.signal === "分批买入"
+        ? signal.reason.includes("左侧回撤空间买入")
+          ? "左侧回撤买入"
+          : signal.reason.includes("右侧趋势确认买入")
+            ? "右侧趋势确认买入"
+            : "时间分批买入"
+        : "买入观察";
     actions.push({
       key: `fund-${signal.fundId}`,
       kind: signal.action === "BUY" ? "BUY" : "SELL",
-      title: `${signal.action === "BUY" ? "分批买入" : "分批卖出"} · ${signal.fundName}`,
+      title: `${signalTitle} · ${signal.fundName}`,
       amount: signal.actionAmount,
       priority: signal.signalRank + (signal.action === "SELL" ? 2 : 0),
       reason: `${signal.directionName}：${signal.reason}`,
       fundId: signal.fundId,
     });
   }
+  for (const signal of input.signals.filter((item) => item.purchaseBlocked && ["申购受限", "申购待核实"].includes(item.signal))) {
+    actions.push({ key: `purchase-review-${signal.fundId}`, kind: "REVIEW", title: `${signal.signal} · ${signal.fundName}`, amount: 0, priority: 1, reason: `${signal.directionName}：${signal.reason}` });
+  }
   for (const row of input.rebalance.rows.filter((item) => item.recommendedAction !== "NONE" && item.recommendedAmount > 0)) {
-    if (row.recommendedAction === "BUY" && (cashBlocked || classificationBlocked)) continue;
     actions.push({
-      key: `allocation-${row.category}`,
-      kind: row.recommendedAction === "BUY" ? "BUY" : "SELL",
-      title: `${row.recommendedAction === "BUY" ? "补足" : "降低"} · ${row.category}`,
-      amount: row.recommendedAmount,
-      priority: 1,
-      reason: `当前 ${row.currentPercent.toFixed(1)}%，目标 ${row.targetPercent.toFixed(1)}%，偏离金额约 ¥${Math.abs(row.gapAmount).toLocaleString()}`,
+      key: `allocation-review-${row.category}`,
+      kind: "REVIEW",
+      title: `配置待复核 · ${row.category}`,
+      amount: 0,
+      priority: 0,
+      reason: `当前 ${row.currentPercent.toFixed(1)}%，目标 ${row.targetPercent.toFixed(1)}%，偏离金额约 ¥${Math.abs(row.gapAmount).toLocaleString()}；家庭层配置不直接生成基金买卖订单。`,
     });
   }
   for (const item of reviewItems.slice(0, 3)) {
@@ -95,6 +112,8 @@ export function buildInvestmentPlan(input: InvestmentPlanInput, generatedAt = ne
     ? "先补足家庭现金安全垫，再考虑新增风险资产。"
     : classificationBlocked
       ? "先补齐外部账户底层分类，避免重复计算和错误加仓。"
+      : hasStaleSignals
+        ? "先更新净值和基金资料，再生成可执行的买卖计划。"
       : actions.length > 0
         ? "按优先级分批执行，执行后记录实际金额并在下次复盘。"
         : "当前没有需要执行的动作，继续持有并等待新数据。";

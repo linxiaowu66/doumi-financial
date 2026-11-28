@@ -27,3 +27,15 @@ test("keeps sell actions available while review is required", () => {
     assert.equal(plan.gate, "REVIEW");
     assert.equal(plan.actions[0]?.kind, "SELL");
 });
+
+test("turns household allocation gaps into review items", () => {
+    const plan = buildInvestmentPlan({
+      ...base,
+      rebalance: {
+        cashReserveGap: 0,
+        rows: [{ category: "EQUITY", currentPercent: 60, targetPercent: 45, gapAmount: -15000, recommendedAction: "SELL", recommendedAmount: 15000, status: "OVERWEIGHT" }],
+      },
+    });
+    assert.equal(plan.actions[0]?.kind, "REVIEW");
+    assert.match(plan.actions[0]?.reason || "", /不直接生成基金买卖订单/);
+});

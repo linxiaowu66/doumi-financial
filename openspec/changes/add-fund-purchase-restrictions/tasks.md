@@ -1,0 +1,5 @@
+- [ ] Add purchase status and limit fields to Fund with migration.
+- [ ] Parse and persist purchase restrictions during metadata sync.
+- [ ] Exclude blocked or stale-restriction funds from buy signals.
+- [ ] Add parser and signal rule tests.
+- [ ] Run typecheck, tests, diff checks, CodeGraph sync, and browser verification.

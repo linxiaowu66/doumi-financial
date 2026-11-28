@@ -747,6 +747,7 @@ export default function FundList({
           const categoryTarget = categoryTargets.find(
             (t) => t.categoryName === category,
           );
+          const isStopInvesting = categoryTarget != null && Number(categoryTarget.targetPercent) === 0;
           const targetPercent = categoryTarget?.targetPercent || 0;
           const targetAmount =
             targetPercent > 0 && direction?.expectedAmount
@@ -918,6 +919,11 @@ export default function FundList({
                         </Tag>
                       </Tooltip>
                     )}
+                    {isStopInvesting && (
+                      <Tooltip title="目标比例为 0%，停止继续投入；历史持仓仍保留并继续统计">
+                        <Tag color="default">停止投入</Tag>
+                      </Tooltip>
+                    )}
                   </Space>
                   <Space wrap>
                     {targetAmount > 0 ? (
@@ -957,6 +963,11 @@ export default function FundList({
                       </>
                     ) : (
                       <>
+                        {isStopInvesting && (
+                          <Text type="secondary" style={{ fontSize: isMobile ? 12 : 14 }}>
+                            目标 0% · 停止投入，保留历史持仓
+                          </Text>
+                        )}
                         <Text type="secondary">
                           已投入: ¥{categoryHoldingCost.toLocaleString()}
                         </Text>

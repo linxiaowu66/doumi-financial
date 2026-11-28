@@ -1,0 +1,5 @@
+- [x] Consolidate daily actions on the dashboard.
+- [x] Remove the duplicate strategy and risk navigation entry.
+- [x] Keep strategy center for configuration and backtesting.
+- [x] Prevent household allocation gaps from becoming trade orders.
+- [x] Verify typecheck, tests, diff, CodeGraph, and browser behavior.

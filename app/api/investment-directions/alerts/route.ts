@@ -184,52 +184,6 @@ export async function GET() {
           }
         }
 
-        // 检查分类长期未买入
-        if (!isCategoryTargetReached) {
-          let categoryLastBuyDate: Date | null = null;
-          for (const { fund, holdingShares } of categoryFundStats) {
-            if (holdingShares === 0) continue;
-            const buyTransactions = fund.transactions.filter(
-              (tx) => tx.type === "BUY",
-            );
-            if (buyTransactions.length > 0) {
-              const lastBuyDate =
-                buyTransactions[buyTransactions.length - 1].date;
-              if (!categoryLastBuyDate || lastBuyDate > categoryLastBuyDate) {
-                categoryLastBuyDate = lastBuyDate;
-              }
-            }
-          }
-
-          if (categoryLastBuyDate) {
-            const today = new Date();
-            today.setHours(0, 0, 0, 0);
-            const lastBuyDateNormalized = new Date(categoryLastBuyDate);
-            lastBuyDateNormalized.setHours(0, 0, 0, 0);
-            const daysDiff = Math.floor(
-              (today.getTime() - lastBuyDateNormalized.getTime()) /
-                (1000 * 60 * 60 * 24),
-            );
-
-            if (daysDiff > 30 && direction.type !== "STOCK") {
-              for (const { fund, holdingShares } of categoryFundStats) {
-                if (holdingShares > 0) {
-                  alerts.push({
-                    fundId: fund.id,
-                    fundCode: fund.code,
-                    fundName: fund.name,
-                    directionId: direction.id,
-                    directionName: direction.name,
-                    category: fund.category,
-                    alertType: "category_overdue",
-                    alertReason: `${category} 分类已 ${daysDiff} 天未买入`,
-                    daysSinceLastBuy: daysDiff,
-                  });
-                }
-              }
-            }
-          }
-        }
       }
 
       // 检查单个基金的价格涨跌预警

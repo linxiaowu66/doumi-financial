@@ -20,7 +20,6 @@ import {
   LogoutOutlined,
   MenuOutlined,
   SettingOutlined,
-  WarningOutlined,
   BankOutlined,
   SlidersOutlined,
 } from "@ant-design/icons";
@@ -122,14 +121,6 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
       },
     },
     {
-      key: "/alerts",
-      icon: <WarningOutlined />,
-      label: <Link href="/alerts">策略与风险</Link>,
-      onClick: () => {
-        if (isMobile) setDrawerVisible(false);
-      },
-    },
-    {
       key: "/household-assets",
       icon: <BankOutlined />,
       label: (
@@ -164,7 +155,6 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
     if (pathname === "/dashboard" || pathname === "/") return "/dashboard";
     if (pathname.startsWith("/investment-directions"))
       return "/investment-directions";
-    if (pathname.startsWith("/alerts")) return "/alerts";
     if (pathname.startsWith("/household-assets")) return "/household-assets";
     if (pathname.startsWith("/strategy-center")) return "/strategy-center";
     if (pathname.startsWith("/settings")) return "/settings";

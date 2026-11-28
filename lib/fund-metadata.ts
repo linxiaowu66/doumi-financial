@@ -1,4 +1,16 @@
 type Holding = { code: string; name: string; weight: number | null };
+export type PurchaseStatus = "OPEN" | "LIMITED" | "SUSPENDED" | "UNKNOWN";
+
+export function parsePurchaseRestriction(html: string): { status: PurchaseStatus; dailyLimit: number | null } {
+  const plainText = html.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ");
+  const transactionText = plainText.match(/交易状态[：:]\s*([^。]{0,180})/)?.[1] ?? "";
+  const limitText = transactionText.match(/单日累计购买上限\s*([\d,]+(?:\.\d+)?)\s*元/);
+  const dailyLimit = limitText ? Number(limitText[1].replace(/,/g, "")) : null;
+  if (/暂停申购|暂不开放购买/.test(transactionText)) return { status: "SUSPENDED", dailyLimit: Number.isFinite(dailyLimit) ? dailyLimit : null };
+  if (dailyLimit !== null && Number.isFinite(dailyLimit)) return { status: "LIMITED", dailyLimit };
+  if (/开放申购|正常申购/.test(transactionText)) return { status: "OPEN", dailyLimit: null };
+  return { status: "UNKNOWN", dailyLimit: null };
+}
 
 function extractJson(source: string, name: string): unknown {
   const marker = `${name} = `;
@@ -29,6 +41,7 @@ export async function fetchFundMetadata(code: string) {
   if (!pageResponse.ok || !dataResponse.ok) throw new Error("基金资料源暂不可用");
   const html = await pageResponse.text();
   const script = await dataResponse.text();
+  const purchase = parsePurchaseRestriction(html);
   const typeMatch = html.match(/类型：<a[^>]*>([^<]+)<\/a>/);
   const asOf = html.match(/报告期[：:]\s*([0-9]{4}-[0-9]{2}-[0-9]{2})/)?.[1] ?? null;
   const holdings: Holding[] = [];
@@ -55,5 +68,9 @@ export async function fetchFundMetadata(code: string) {
     actualCategorySource: `东方财富基金详情 ${new Date().toISOString().slice(0, 10)}`,
     metadataAsOf: asOf,
     metadataJson: JSON.stringify({ assetAllocation, stockCodes, holdings }, null, 2),
+    purchaseStatus: purchase.status,
+    purchaseLimit: purchase.dailyLimit,
+    purchaseLimitAsOf: new Date(),
+    purchaseLimitSource: "东方财富基金详情页",
   };
 }

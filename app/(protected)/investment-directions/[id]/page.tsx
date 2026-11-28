@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, use, useCallback, useRef } from "react";
-import { Form, message, Modal, List, Button, Spin } from "antd";
+import { Form, message, Modal, List, Button, Spin, Alert } from "antd";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import dayjs from "dayjs";
@@ -241,6 +241,13 @@ export default function DirectionDetailPage({
 
       // 检查每个分类
       Object.entries(groupedByCategory).forEach(([category, categoryFunds]) => {
+        const categoryTarget = categoryTargets.find(
+          (t) => t.categoryName === category,
+        );
+        // 目标为 0% 的分类只保留历史持仓，不产生补仓或价格提醒。
+        if (categoryTarget && Number(categoryTarget.targetPercent) <= 0) {
+          return;
+        }
         // 找到该分类下所有基金的最后一次买入交易（仅考虑未清仓的基金）
         let categoryLastBuyDate: Date | null = null;
 
@@ -338,9 +345,6 @@ export default function DirectionDetailPage({
         // 对于股票类方向，不显示“分类超过30天未买入”的提醒
         if (condition1 && direction?.type !== "STOCK") {
           // 检查该分类的仓位是否已经超过100%
-          const categoryTarget = categoryTargets.find(
-            (t) => t.categoryName === category,
-          );
           const targetPercent = categoryTarget?.targetPercent || 0;
 
           if (targetPercent > 0 && direction?.expectedAmount) {
@@ -821,6 +825,22 @@ export default function DirectionDetailPage({
           directionType={direction?.type as any}
         />
         <AttributionCard directionId={directionId} />
+
+        {categoryTargets.length > 0 && (() => {
+          const targetTotal = categoryTargets.reduce(
+            (sum, target) => sum + Number(target.targetPercent || 0),
+            0,
+          );
+          return targetTotal < 100 ? (
+            <Alert
+              type="info"
+              showIcon
+              style={{ marginBottom: isMobile ? 12 : 16 }}
+              message={`分类目标合计 ${targetTotal.toFixed(1)}%，剩余 ${(100 - targetTotal).toFixed(1)}% 未配置`}
+              description="未配置部分不会自动分配；如需作为现金缓冲或其他资产，请单独设置目标。"
+            />
+          ) : null;
+        })()}
 
         <FundList
           funds={funds}
