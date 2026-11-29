@@ -34,7 +34,8 @@ export default function StrategyCenterPage() {
   const [accountIdDrafts, setAccountIdDrafts] = useState<Record<string, string>>({});
   const [tokenDrafts, setTokenDrafts] = useState<Record<string, string>>({});
   const [householdAllocation, setHouseholdAllocation] = useState<HouseholdAllocation[]>([]);
-  const [syncRuns, setSyncRuns] = useState<SyncRun[]>([]);
+  const [latestRuns, setLatestRuns] = useState<Record<string, SyncRun | null>>({});
+  const [syncingMetadata, setSyncingMetadata] = useState(false);
   const [rebalanceData, setRebalanceData] = useState<RebalanceData | null>(null);
   const [backtestData, setBacktestData] = useState<PortfolioBacktestData | null>(null);
   const [backtesting, setBacktesting] = useState(false);
@@ -64,7 +65,7 @@ export default function StrategyCenterPage() {
       if (!virtualResponse.ok) throw new Error(virtualData.error || "加载虚拟信号账户失败");
       setAccounts(accountData);
       setHouseholdAllocation(householdData.allocationCurrent ?? []);
-      setSyncRuns(syncData.runs ?? []);
+      setLatestRuns(syncData.latest);
       setRebalanceData(rebalance);
       setVirtualAccount(virtualData.account ?? null);
       setVirtualInitialCash((current) => current || Number(virtualData.account?.initialCash || 0));
@@ -89,6 +90,28 @@ export default function StrategyCenterPage() {
   }, [message, policyForm]);
 
   useEffect(() => { void load(); }, [load]);
+
+  const refreshMetadata = async () => {
+    setSyncingMetadata(true);
+    try {
+      const response = await fetch("/api/funds/sync-metadata", { method: "POST" });
+      if (!response.ok) throw new Error("基金资料同步请求失败");
+      const { total, success } = await response.json();
+      if (success === total) message.success(`基金资料已更新 ${success} 条`);
+      else message.warning(`${total} 条基金资料中 ${total - success} 条同步失败，可重试`);
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "基金资料同步失败");
+    } finally {
+      try {
+        const response = await fetch("/api/data-sync/status", { cache: "no-store" });
+        if (!response.ok) throw new Error();
+        setLatestRuns((await response.json()).latest);
+      } catch {
+        message.warning("同步状态读取失败，请刷新页面查看");
+      }
+      setSyncingMetadata(false);
+    }
+  };
 
   const targetAllocation = Form.useWatch("targetAllocation", policyForm);
   const rebalanceBandPercent = Form.useWatch("rebalanceBandPercent", policyForm);
@@ -251,15 +274,27 @@ export default function StrategyCenterPage() {
           </Space>
         </Card>
 
-        <Card title="数据同步状态" extra={<Tag color="cyan">失败可重试</Tag>} style={{ marginBottom: 16 }}>
+        <Card title="数据同步状态" style={{ marginBottom: 16 }}>
           <Row gutter={[16, 12]}>
             {["NET_WORTH", "QIEMAN", "METADATA"].map((kind) => {
-              const run = syncRuns.find((item) => item.kind === kind);
+              const run = latestRuns[kind];
               const label = kind === "NET_WORTH" ? "基金净值" : kind === "QIEMAN" ? "且慢资产" : "基金资料";
-              return <Col xs={24} sm={8} key={kind}><Card size="small"><Space direction="vertical" size={4}><Text strong>{label}</Text><Tag color={run?.status === "SUCCESS" ? "green" : run?.status === "FAILED" ? "red" : "default"}>{run?.status === "SUCCESS" ? "最近成功" : run?.status === "FAILED" ? "最近失败" : "暂无记录"}</Tag><Text type="secondary">{run ? `${dayjs(run.completedAt || run.startedAt).format("YYYY-MM-DD HH:mm")} · ${run.itemCount} 条` : "尚未同步"}</Text>{run?.errorMessage && <Text type="danger">{run.errorMessage}</Text>}</Space></Card></Col>;
+              const running = run?.status === "RUNNING" || (kind === "METADATA" && syncingMetadata);
+              const status = running ? "同步中" : run?.status === "SUCCESS" ? "最近成功" : run?.status === "FAILED" ? (run.itemCount ? "部分失败" : "最近失败") : "暂无记录";
+              return <Col xs={24} sm={8} key={kind}>
+                <Card size="small" style={{ height: "100%" }}>
+                  <Space direction="vertical" size={4}>
+                    <Text strong>{label}</Text>
+                    <Tag color={running ? "processing" : run?.status === "SUCCESS" ? "green" : run?.status === "FAILED" ? "red" : "default"}>{status}</Tag>
+                    {run && !(kind === "METADATA" && syncingMetadata) && <Text type="secondary">{dayjs(run.completedAt || run.startedAt).format("YYYY-MM-DD HH:mm")}{run.completedAt ? ` · ${run.itemCount} 条` : " 开始"}</Text>}
+                    {!running && run?.errorMessage && <Text type="danger">{run.errorMessage}</Text>}
+                    {kind === "METADATA" && <Button size="small" onClick={refreshMetadata} loading={syncingMetadata}>同步基金资料</Button>}
+                  </Space>
+                </Card>
+              </Col>;
             })}
           </Row>
-          <Text type="secondary" style={{ display: "block", marginTop: 12 }}>基金净值由每日任务或首页手动更新产生；且慢账户目前使用账户卡片中的同步按钮，失败后可直接重试。同步状态只说明数据是否写入，不代表资产收益。</Text>
+          <Text type="secondary" style={{ display: "block", marginTop: 12 }}>每日任务会更新净值和基金资料，再生成当日信号。同步基金资料会按当前账户的基金代码向东方财富查询申购状态和单日限额。且慢资产可在账户卡片中同步。</Text>
         </Card>
 
         <Card title="家庭再平衡建议" extra={<Tag color="orange">只提供金额参考</Tag>} style={{ marginBottom: 16 }}>

@@ -34,9 +34,10 @@ function extractJson(source: string, name: string): unknown {
 
 export async function fetchFundMetadata(code: string) {
   const headers = { "User-Agent": "Mozilla/5.0" };
+  const signal = AbortSignal.timeout(10000);
   const [pageResponse, dataResponse] = await Promise.all([
-    fetch(`https://fund.eastmoney.com/${encodeURIComponent(code)}.html`, { headers, cache: "no-store" }),
-    fetch(`https://fund.eastmoney.com/pingzhongdata/${encodeURIComponent(code)}.js`, { headers, cache: "no-store" }),
+    fetch(`https://fund.eastmoney.com/${encodeURIComponent(code)}.html`, { headers, signal, cache: "no-store" }),
+    fetch(`https://fund.eastmoney.com/pingzhongdata/${encodeURIComponent(code)}.js`, { headers, signal, cache: "no-store" }),
   ]);
   if (!pageResponse.ok || !dataResponse.ok) throw new Error("基金资料源暂不可用");
   const html = await pageResponse.text();

@@ -5,11 +5,13 @@ import { getAuthenticatedUserId } from "@/lib/auth-scope";
 export async function GET() {
   const userId = await getAuthenticatedUserId();
   if (!userId) return NextResponse.json({ error: "未登录" }, { status: 401 });
-  const runs = await prisma.dataSyncRun.findMany({
-    where: { OR: [{ userId }, { userId: null }] },
-    orderBy: { startedAt: "desc" },
-    take: 30,
-  });
-  const latest = Object.fromEntries(["NET_WORTH", "QIEMAN", "METADATA"].map((kind) => [kind, runs.find((run) => run.kind === kind) || null]));
+  const where = { OR: [{ userId }, { userId: null }] };
+  const orderBy = [{ startedAt: "desc" as const }, { id: "desc" as const }];
+  const [runs, entries] = await Promise.all([
+    prisma.dataSyncRun.findMany({ where, orderBy, take: 30 }),
+    Promise.all(["NET_WORTH", "QIEMAN", "METADATA"].map(async (kind) =>
+      [kind, await prisma.dataSyncRun.findFirst({ where: { ...where, kind }, orderBy })] as const)),
+  ]);
+  const latest = Object.fromEntries(entries);
   return NextResponse.json({ latest, runs });
 }

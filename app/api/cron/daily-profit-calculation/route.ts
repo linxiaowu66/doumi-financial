@@ -7,6 +7,7 @@ import { isStockCode } from "@/lib/fund-price";
 import { isWorkday } from "@/lib/workday";
 import { detectYesterdayFundDividends } from "@/lib/fund-dividend";
 import { buildFundSignalResult } from "@/lib/fund-signal-engine";
+import { syncFundMetadata } from "@/lib/sync-fund-metadata";
 import dayjs from "dayjs";
 import { finishDataSyncRun, startDataSyncRun } from "@/lib/data-sync";
 
@@ -129,6 +130,7 @@ export async function POST(request: Request) {
         errors: [] as string[],
       },
       netWorthUpdate: { success: 0, failed: 0, errors: [] as string[] },
+      metadataUpdate: { success: 0, errors: [] as string[] },
       signalSnapshots: { saved: 0, errors: [] as string[] },
       dailyProfit: { success: 0, failed: 0, errors: [] as string[] },
     };
@@ -209,6 +211,13 @@ export async function POST(request: Request) {
       const users = await prisma.user.findMany({ select: { id: true } });
       const snapshotDate = dayjs().format("YYYY-MM-DD");
       for (const user of users) {
+        try {
+          const sync = await syncFundMetadata(user.id, "cron");
+          results.metadataUpdate.success += sync.success;
+          if (sync.success < sync.total) results.metadataUpdate.errors.push(`${sync.total - sync.success} 条基金资料同步失败`);
+        } catch (error) {
+          results.metadataUpdate.errors.push(error instanceof Error ? error.message : "基金资料同步失败");
+        }
         const result = await buildFundSignalResult(user.id);
         for (const signal of result.signals) {
           await prisma.fundSignalDailySnapshot.upsert({
