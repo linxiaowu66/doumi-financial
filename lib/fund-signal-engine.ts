@@ -90,8 +90,7 @@ const money = (value: number) => Math.max(0, Math.floor(value / 100) * 100);
 const MIN_EFFECTIVE_PURCHASE_LIMIT = 1000;
 
 export function isPurchaseBlocked(status: PurchaseStatus | null | undefined, limit: number | null | undefined, fresh: boolean): boolean {
-  if (!fresh || !status) return true;
-  return status === "SUSPENDED" || status === "UNKNOWN" || (status === "LIMITED" && (limit === null || limit < MIN_EFFECTIVE_PURCHASE_LIMIT));
+  return !(fresh && (status === "OPEN" || (status === "LIMITED" && Number.isFinite(limit) && limit >= MIN_EFFECTIVE_PURCHASE_LIMIT)));
 }
 
 /** Buy budget follows cumulative cost; market value is only for allocation and risk views. */
@@ -168,8 +167,23 @@ function daysSince(date: Date | undefined, now = new Date()) {
   return Math.max(0, Math.floor((now.getTime() - date.getTime()) / 86400000));
 }
 
-function latestBuyDate(transactions: Array<{ type: string; date: Date }>) {
-  return transactions.filter((item) => item.type === "BUY").at(-1)?.date;
+function shanghaiDay(date: Date) {
+  return dayKey(new Date(date.getTime() + 8 * 3600000));
+}
+
+function currentBuyTriggerStart(history: HistoryPoint[], trend: boolean) {
+  let high = 0;
+  let start: string | null = null;
+  for (const [index, point] of history.entries()) {
+    high = Math.max(high, point.value);
+    if (index < 20) continue;
+    const matches = trend
+      ? point.value > history[index - 20].value && point.value > movingAverage(history, 20, index)!
+        && (index < 59 || point.value > movingAverage(history, 60, index)!)
+      : (high - point.value) / high * 100 >= 12;
+    start = matches ? start ?? point.date : null;
+  }
+  return start;
 }
 
 function correlation(left: Map<string, number>, right: Map<string, number>) {
@@ -200,6 +214,11 @@ export async function buildFundSignalResult(userId: number): Promise<FundSignalR
         funds: {
           include: {
             transactions: { orderBy: [{ date: "asc" }, { id: "asc" }] },
+            pendingTransactions: { where: { type: "BUY", status: "WAITING" }, take: 1, select: { id: true } },
+            signalExecutions: {
+              where: { userId, action: "BUY", status: { in: ["EXECUTED", "PARTIAL"] }, executedAmount: { gt: 0 }, executedDate: { not: null } },
+              orderBy: { executedDate: "desc" }, take: 1, select: { executedDate: true },
+            },
             netWorthHistory: { orderBy: { date: "asc" }, select: { date: true, netWorth: true } },
           },
         },
@@ -279,12 +298,16 @@ export async function buildFundSignalResult(userId: number): Promise<FundSignalR
       const categoryMarketValue = categoryMarketValues.get(fund.category ?? "未分类") ?? 0;
       const targetAmount = expectedAmount > 0 && targetPercent !== null ? expectedAmount * targetPercent / 100 : 0;
       const categoryBuyGap = calculateCategoryBuyGap(targetAmount, categoryHoldingCosts.get(fund.category ?? "未分类") ?? 0);
-      const lastBuy = latestBuyDate(fund.transactions);
-      const spaceBuy = categoryBuyGap > 0 && drawdown >= 12;
+      const confirmedBuy = fund.transactions.findLast((item) => item.type === "BUY")?.date;
+      const executedBuy = fund.signalExecutions[0]?.executedDate;
+      const lastBuy = executedBuy && (!confirmedBuy || executedBuy > confirmedBuy) ? executedBuy : confirmedBuy;
+      const triggerStart = categoryBuyGap > 0 ? currentBuyTriggerStart(history, tactical) : null;
+      const newTrigger = triggerStart !== null && (!lastBuy || triggerStart > shanghaiDay(lastBuy));
+      const spaceBuy = !tactical && newTrigger;
       const timeBuy = categoryBuyGap > 0 && daysSince(lastBuy) >= 30;
-      const rightSideBuy = categoryBuyGap > 0 && latest > (ma20 ?? latest) && (ma60 === null || latest > ma60) && (return20 ?? 0) > 0;
-      const strategyBuyReady = enoughData && !stale && targetPercent !== null && targetPercent > 0 && (
-        tactical ? !confirmedTrendBreak && rightSideBuy : spaceBuy || timeBuy
+      const waitingBuy = fund.pendingTransactions.length > 0;
+      const strategyBuyReady = !waitingBuy && enoughData && !stale && targetPercent !== null && targetPercent > 0 && (
+        tactical ? !confirmedTrendBreak && newTrigger : spaceBuy || timeBuy
       );
       const buyReady = strategyBuyReady && !purchaseBlocked;
       let buyCandidate: (typeof buyCandidates)[number] | null = null;
@@ -315,6 +338,8 @@ export async function buildFundSignalResult(userId: number): Promise<FundSignalR
         signal = "暂缓加仓";
         signalRank = 2;
         reasons.push("低于 20 日均线且短期趋势转弱");
+      } else if (waitingBuy) {
+        reasons.push("已有买入申请等待确认");
       } else if (strategyBuyReady && purchaseBlocked) {
         signal = purchaseRestrictionFresh ? "申购受限" : "申购待核实";
         signalRank = 2;
@@ -326,11 +351,16 @@ export async function buildFundSignalResult(userId: number): Promise<FundSignalR
         const buyMode = tactical ? "右侧趋势确认买入" : spaceBuy ? "左侧回撤空间买入" : "时间分批买入";
         reasons.push(buyMode);
         if (!tactical && spaceBuy) reasons.push(`距离历史高点回撤 ${drawdown.toFixed(1)}%`);
-        if (!tactical && !spaceBuy) reasons.push(`距离上次买入 ${daysSince(lastBuy)} 天`);
+        if (!tactical && !spaceBuy) reasons.push(lastBuy ? `距离上次买入 ${daysSince(lastBuy)} 天` : "尚无买入记录");
         reasons.push(`综合评分 ${score}/100`);
         reasons.push(`分类当前市值占预期 ${expectedAmount > 0 ? (categoryMarketValue / expectedAmount * 100).toFixed(1) : "0.0"}%，投入缺口约 ¥${categoryBuyGap.toFixed(0)}`);
-        buyCandidate = { fundId: fund.id, gap: categoryBuyGap, priority: spaceBuy ? 3 : tactical ? 2 : 1, reason: reasons.join("；") };
+        const priority = spaceBuy || (tactical && drawdown >= 12) ? 3 : tactical ? 2 : 1;
+        buyCandidate = { fundId: fund.id, gap: categoryBuyGap, priority, reason: reasons.join("；") };
         buyCandidates.push(buyCandidate);
+      } else if (lastBuy && triggerStart && !newTrigger) {
+        reasons.push(`${shanghaiDay(lastBuy)} 已买入，本轮${tactical ? "趋势" : "回撤"}条件持续满足，等待新的买入信号`);
+      } else if (!tactical && categoryBuyGap > 0 && lastBuy && !timeBuy) {
+        reasons.push(`${shanghaiDay(lastBuy)} 已买入，尚未达到 30 天分批买入间隔`);
       } else {
         reasons.push(targetPercent !== null && targetAmount > 0 && categoryBuyGap <= 0 ? "该分类已达到预计投入上限，市值下跌不触发补仓" : tactical ? "趋势暂未触发退出条件" : "核心资产按长期持有规则观察");
       }
@@ -363,13 +393,14 @@ export async function buildFundSignalResult(userId: number): Promise<FundSignalR
     const categoryCount = selectedByCategory.size;
     for (const candidate of selectedByCategory.values()) {
       if (!candidate.item) continue;
-      const actionAmount = money(Math.min(candidate.gap * 0.25, categoryCount > 0 ? directionBudget / categoryCount : 0));
+      const dailyLimit = candidate.item.purchaseStatus === "LIMITED" ? candidate.item.purchaseLimit : null;
+      const actionAmount = money(Math.min(candidate.gap * 0.25, directionBudget / categoryCount, dailyLimit ?? Infinity));
       if (actionAmount < 100) continue;
       candidate.item.action = "BUY";
       candidate.item.actionAmount = actionAmount;
       candidate.item.signal = "分批买入";
       candidate.item.signalRank = 1;
-      candidate.item.reason = `${candidate.reason}；建议买入约 ¥${actionAmount.toLocaleString()}（目标缺口的 25%，不超过方向剩余预算）`;
+      candidate.item.reason = `${candidate.reason}；建议买入约 ¥${actionAmount.toLocaleString()}（目标缺口的 25%，不超过方向剩余预算${dailyLimit === null ? "" : `及单日限额 ¥${dailyLimit.toLocaleString()}`}）`;
     }
     signals.push(...directionSignals);
 
