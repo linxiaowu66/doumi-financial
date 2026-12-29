@@ -21,7 +21,7 @@ import StatsCards from "@/components/investment-direction-detail/StatsCards";
 import ProfitChart from "@/components/investment-direction-detail/ProfitChart";
 import RecentTransactions from "@/components/investment-direction-detail/RecentTransactions";
 import IncomeSummary from "@/components/investment-direction-detail/IncomeSummary";
-import AttributionCard from "@/components/investment-direction-detail/AttributionCard";
+import PortfolioHealthCard from "@/components/investment-direction-detail/PortfolioHealthCard";
 import FundList from "@/components/investment-direction-detail/FundList";
 import FundModal from "@/components/investment-direction-detail/FundModal";
 import TargetModal from "@/components/investment-direction-detail/TargetModal";
@@ -825,7 +825,7 @@ export default function DirectionDetailPage({
           onRefresh={loadSummary}
           directionType={direction?.type as any}
         />
-        <AttributionCard directionId={directionId} />
+        <PortfolioHealthCard directionId={directionId} />
 
         {categoryTargets.length > 0 && (() => {
           const targetTotal = categoryTargets.reduce(
