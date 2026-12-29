@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, App, Button, Card, Col, Empty, Form, Input, InputNumber, List, Row, Space, Spin, Table, Tag, Typography } from "antd";
+import { Alert, App, Button, Card, Col, Empty, Form, Grid, Input, InputNumber, List, Modal, Row, Select, Space, Spin, Table, Tag, Typography } from "antd";
 import { ReloadOutlined, SaveOutlined } from "@ant-design/icons";
 import dayjs from "dayjs";
 
@@ -14,7 +14,14 @@ const allocationFields = [
   ["OTHER", "其他"],
 ] as const;
 
-type Policy = { annualReturnTarget: number; emergencyCashAmount: number; rebalanceBandPercent: number; targetAllocation: Record<string, number> };
+const rebalanceFields = [
+  ["EQUITY", "权益再平衡基金"],
+  ["FIXED_INCOME", "固收再平衡基金"],
+  ["GOLD", "黄金再平衡基金"],
+] as const;
+
+type Policy = { annualReturnTarget: number; emergencyCashAmount: number; rebalanceBandPercent: number; targetAllocation: Record<string, number>; rebalanceFunds?: Record<string, number | null> };
+type FundOption = { fundId: number; fundName: string; directionName: string; assetClass: string; marketValue: number; purchaseBlocked: boolean };
 type Holding = { id?: number; fundCode?: string | null; fundName: string; assetClass?: string | null; marketValue: number | null; weight?: number | null; confidence?: number | null; note?: string | null; asOfDate?: string };
 type Account = { id: number; name: string; managerName: string | null; strategyName: string | null; platform: string; sourceType: string; qiemanUserPropertyId: string | null; qiemanUserPropertyIds: string | null; qiemanTokenConfigured: boolean; asOfDate: string | null; householdAsset: { balance: string; asOfDate: string } | null; holdings: Holding[]; imports: Array<{ id: number; asOfDate: string; sourceFileNames: string | null; createdAt: string }> };
 type HouseholdAllocation = { category: string; value: number };
@@ -27,6 +34,7 @@ type VirtualAccount = { id: number; name: string; initialCash: number; cash: num
 
 export default function StrategyCenterPage() {
   const { message } = App.useApp();
+  const isMobile = !Grid.useBreakpoint().md;
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -44,13 +52,15 @@ export default function StrategyCenterPage() {
   const [initializingVirtualAccount, setInitializingVirtualAccount] = useState(false);
   const [policyForm] = Form.useForm<PolicyForm>();
   const [selectedAccountId, setSelectedAccountId] = useState<number | null>(null);
+  const [fundOptions, setFundOptions] = useState<FundOption[]>([]);
+  const [backfilling, setBackfilling] = useState(false);
 
   const selectedAccount = accounts.find((account) => account.id === selectedAccountId) || accounts[0] || null;
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [policyResponse, accountsResponse, householdResponse, syncResponse, rebalanceResponse, virtualResponse] = await Promise.all([fetch("/api/household-policy"), fetch("/api/strategy-accounts"), fetch("/api/household-assets"), fetch("/api/data-sync/status"), fetch("/api/household-policy/rebalance"), fetch("/api/fund-signals/virtual-account")]);
+      const [policyResponse, accountsResponse, householdResponse, syncResponse, rebalanceResponse, virtualResponse, signalResponse] = await Promise.all([fetch("/api/household-policy"), fetch("/api/strategy-accounts"), fetch("/api/household-assets"), fetch("/api/data-sync/status"), fetch("/api/household-policy/rebalance"), fetch("/api/fund-signals/virtual-account"), fetch("/api/fund-signals")]);
       const policyData = await policyResponse.json();
       const accountData = await accountsResponse.json();
       const householdData = await householdResponse.json();
@@ -63,6 +73,11 @@ export default function StrategyCenterPage() {
       if (!syncResponse.ok) throw new Error(syncData.error || "加载同步状态失败");
       if (!rebalanceResponse.ok) throw new Error(rebalance.error || "加载再平衡建议失败");
       if (!virtualResponse.ok) throw new Error(virtualData.error || "加载虚拟信号账户失败");
+      if (signalResponse.ok) {
+        const signalData = await signalResponse.json() as { signals?: FundOption[] };
+        const unique = new Map((signalData.signals ?? []).map((item) => [item.fundId, item]));
+        setFundOptions([...unique.values()]);
+      }
       setAccounts(accountData);
       setHouseholdAllocation(householdData.allocationCurrent ?? []);
       setLatestRuns(syncData.latest);
@@ -112,6 +127,28 @@ export default function StrategyCenterPage() {
       setSyncingMetadata(false);
     }
   };
+
+  const backfillNavHistory = () => Modal.confirm({
+    title: "补齐历史净值",
+    content: "将从东方财富拉取全部基金约 5 年的历史净值，并按日增长率计算复权净值，用于信号和回测。每只基金间隔 0.3 秒，预计需要 1-2 分钟。",
+    okText: "开始补齐",
+    cancelText: "取消",
+    onOk: async () => {
+      setBackfilling(true);
+      try {
+        const response = await fetch("/api/funds/sync-nav-history", { method: "POST" });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "历史净值补齐失败");
+        if (data.errors?.length) message.warning(`已补齐 ${data.success} 只基金、${data.rows} 条净值；${data.errors.length} 个代码失败，可重试`);
+        else message.success(`已补齐 ${data.success} 只基金、${data.rows} 条净值（${data.firstDate} 至 ${data.lastDate}）`);
+        await load();
+      } catch (error) {
+        message.error(error instanceof Error ? error.message : "历史净值补齐失败");
+      } finally {
+        setBackfilling(false);
+      }
+    },
+  });
 
   const targetAllocation = Form.useWatch("targetAllocation", policyForm);
   const rebalanceBandPercent = Form.useWatch("rebalanceBandPercent", policyForm);
@@ -229,14 +266,14 @@ export default function StrategyCenterPage() {
   if (loading) return <div style={{ padding: 32, textAlign: "center" }}><Spin /></div>;
 
   return (
-    <div style={{ minHeight: "100vh", padding: "24px", background: "#f5f5f5" }}>
+    <div className="page-shell" style={{ minHeight: "100vh", padding: "24px", background: "#f5f5f5" }}>
       <div style={{ maxWidth: 1400, margin: "0 auto" }}>
         <Card style={{ marginBottom: 16 }}>
           <Title level={2} style={{ margin: 0 }}>策略中枢</Title>
           <Text type="secondary">先确定家庭资产边界，再同步外部策略组合，最后用回测验证规则。</Text>
         </Card>
 
-        <Card title="家庭资产政策" extra={<Tag color="blue">只约束，不自动下单</Tag>} style={{ marginBottom: 16 }}>
+        <Card title="家庭资产政策" extra={<Tag color="blue">生成建议，不自动下单</Tag>} style={{ marginBottom: 16 }}>
           <Form form={policyForm} layout="vertical" onFinish={savePolicy}>
             <Row gutter={[16, 8]}>
               <Col xs={24} sm={8}><Form.Item name="annualReturnTarget" label="长期目标年化（%）"><InputNumber min={0} max={100} precision={2} style={{ width: "100%" }} /></Form.Item></Col>
@@ -247,6 +284,15 @@ export default function StrategyCenterPage() {
             <Row gutter={[16, 8]} style={{ marginTop: 8 }}>
               {allocationFields.map(([key, label]) => <Col xs={24} sm={12} md={8} key={key}><Form.Item name={["targetAllocation", key]} label={label}><InputNumber min={0} max={100} precision={2} suffix="%" style={{ width: "100%" }} /></Form.Item></Col>)}
             </Row>
+            <Text strong>再平衡基金</Text>
+            <Row gutter={[16, 8]} style={{ marginTop: 8 }}>
+              {rebalanceFields.map(([key, label]) => {
+                const matching = fundOptions.filter((item) => item.assetClass === key);
+                const options = (matching.length > 0 ? matching : fundOptions).map((item) => ({ value: item.fundId, label: `${item.fundName} · ${item.directionName}${item.purchaseBlocked ? "（暂不可有效申购）" : ""}` }));
+                return <Col xs={24} md={8} key={key}><Form.Item name={["rebalanceFunds", key]} label={label}><Select allowClear showSearch optionFilterProp="label" placeholder="不指定则只提示复核" options={options} optionRender={(option) => <div style={{ whiteSpace: "normal", wordBreak: "break-all" }}>{option.label}</div>} style={{ width: "100%" }} /></Form.Item></Col>;
+              })}
+            </Row>
+            <Text type="secondary" style={{ display: "block", marginBottom: 12 }}>大类偏离超过允许范围时，首页会在指定基金上按市值缺口的 25% 分批买入或卖出，同一基金 30 天一次；买入只使用现金安全垫以外的现金，安全垫为 0 时不买入。建议选择费率低、可正常申购的宽基指数、债券指数或黄金 ETF 联接基金。</Text>
             <Space wrap><Button type="primary" icon={<SaveOutlined />} htmlType="submit" loading={saving}>保存资产政策</Button><Text type={allocationTotal === 100 ? "success" : "danger"}>当前目标合计：{allocationTotal.toFixed(2)}%</Text></Space>
           </Form>
           <Text type="secondary" style={{ display: "block", marginTop: 12 }}>配置缺口以后按当前市值计算；成本价只用于收益和盈亏，不再用成本价代表当前家庭仓位。</Text>
@@ -289,6 +335,7 @@ export default function StrategyCenterPage() {
                     {run && !(kind === "METADATA" && syncingMetadata) && <Text type="secondary">{dayjs(run.completedAt || run.startedAt).format("YYYY-MM-DD HH:mm")}{run.completedAt ? ` · ${run.itemCount} 条` : " 开始"}</Text>}
                     {!running && run?.errorMessage && <Text type="danger">{run.errorMessage}</Text>}
                     {kind === "METADATA" && <Button size="small" onClick={refreshMetadata} loading={syncingMetadata}>同步基金资料</Button>}
+                    {kind === "NET_WORTH" && <Button size="small" onClick={backfillNavHistory} loading={backfilling}>补齐 5 年历史净值</Button>}
                   </Space>
                 </Card>
               </Col>;
@@ -297,7 +344,7 @@ export default function StrategyCenterPage() {
           <Text type="secondary" style={{ display: "block", marginTop: 12 }}>每日任务会更新净值和基金资料，再生成当日信号。同步基金资料会按当前账户的基金代码向东方财富查询申购状态和单日限额。且慢资产可在账户卡片中同步。</Text>
         </Card>
 
-        <Card title="家庭再平衡建议" extra={<Tag color="orange">只提供金额参考</Tag>} style={{ marginBottom: 16 }}>
+        <Card title="家庭再平衡建议" extra={<Tag color="orange">首页计划</Tag>} style={{ marginBottom: 16 }}>
           {rebalanceData ? <Space direction="vertical" size={10} style={{ width: "100%" }}>
             <Text type="secondary">当前可识别资产 ¥{rebalanceData.total.toLocaleString()}，允许偏离 {rebalanceData.band} 个百分点。安全垫不足：¥{rebalanceData.cashReserveGap.toLocaleString()}。</Text>
             <Table rowKey="category" size="small" pagination={false} scroll={{ x: 820 }} dataSource={rebalanceData.rows} columns={[{ title: "资产类别", dataIndex: "category", render: (value: string) => allocationFields.find(([key]) => key === value)?.[1] || value }, { title: "当前比例", dataIndex: "currentPercent", render: (value: number) => `${value.toFixed(1)}%` }, { title: "目标比例", dataIndex: "targetPercent", render: (value: number) => `${value.toFixed(1)}%` }, { title: "缺口金额", dataIndex: "gapAmount", render: (value: number) => `${value >= 0 ? "需增加" : "可减少"} ¥${Math.abs(value).toLocaleString()}` }, { title: "建议", dataIndex: "recommendedAction", render: (value: string, row: RebalanceRow) => <Tag color={value === "BUY" ? "green" : value === "SELL" ? "red" : "default"}>{value === "BUY" ? `增加 ¥${row.recommendedAmount.toLocaleString()}` : value === "SELL" ? `减少 ¥${row.recommendedAmount.toLocaleString()}` : "保持"}</Tag> }]} />
@@ -308,7 +355,7 @@ export default function StrategyCenterPage() {
         <Row gutter={[16, 16]}>
           <Col xs={24} lg={10}>
             <Card title="且慢策略账户" extra={<Tag color="purple">官方接口同步</Tag>}>
-              {accounts.length === 0 ? <Empty description="还没有绑定策略账户" /> : <List dataSource={accounts} renderItem={(account) => <List.Item actions={[...(account.qiemanTokenConfigured && (account.qiemanUserPropertyIds || account.qiemanUserPropertyId) ? [<Button key="sync" loading={syncingAccountId === account.id} onClick={() => syncQieman(account.id)}>同步且慢</Button>] : []), <Button key="select" type={selectedAccount?.id === account.id ? "primary" : "link"} onClick={() => setSelectedAccountId(account.id)}>查看</Button>]}>
+              {accounts.length === 0 ? <Empty description="还没有绑定策略账户" /> : <List itemLayout={isMobile ? "vertical" : "horizontal"} dataSource={accounts} renderItem={(account) => <List.Item actions={[...(account.qiemanTokenConfigured && (account.qiemanUserPropertyIds || account.qiemanUserPropertyId) ? [<Button key="sync" loading={syncingAccountId === account.id} onClick={() => syncQieman(account.id)}>同步且慢</Button>] : []), <Button key="select" type={selectedAccount?.id === account.id ? "primary" : "link"} onClick={() => setSelectedAccountId(account.id)}>查看</Button>]}>
                 <List.Item.Meta title={account.name} description={<Space direction="vertical" size={8} style={{ width: "100%" }}><span>{account.managerName ? `${account.managerName} · ` : ""}{account.strategyName || "未填写策略"}</span><span>账户余额：¥{Number(account.householdAsset?.balance || 0).toLocaleString()}</span><Input value={accountIdDrafts[account.id] || ""} placeholder="多个且慢 userPropertyId 或资产页 URL，用逗号分隔" onChange={(event) => setAccountIdDrafts((current) => ({ ...current, [account.id]: event.target.value }))} /><Input.Password value={tokenDrafts[account.id] || ""} placeholder={account.qiemanTokenConfigured ? "已配置 Token，输入新 Token 可替换" : "该账户的且慢 Token"} onChange={(event) => setTokenDrafts((current) => ({ ...current, [account.id]: event.target.value }))} /><Space wrap><Button type="primary" onClick={() => saveQiemanConfig(account.id)}>保存账户配置</Button><Button danger disabled={!account.qiemanTokenConfigured} onClick={() => clearQiemanToken(account.id)}>清除 Token</Button><Tag color={account.qiemanTokenConfigured ? "green" : "default"}>{account.qiemanTokenConfigured ? "Token 已配置" : "Token 未配置"}</Tag></Space></Space>} />
               </List.Item>} />}
               <Text type="secondary" style={{ display: "block", marginTop: 12 }}>每个策略账户分别绑定自己的且慢 Token 和一个或多个资产标识；多个标识会先分别读取，再合并为该账户的持仓快照。接口同步不会覆盖合并家庭资产余额。</Text>

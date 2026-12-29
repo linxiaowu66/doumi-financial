@@ -10,6 +10,7 @@ import { buildFundSignalResult } from "@/lib/fund-signal-engine";
 import { syncFundMetadata } from "@/lib/sync-fund-metadata";
 import dayjs from "dayjs";
 import { finishDataSyncRun, startDataSyncRun } from "@/lib/data-sync";
+import { syncFundNavHistory } from "@/lib/fund-nav-history";
 
 // 延迟函数，用于避免限流
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -130,6 +131,7 @@ export async function POST(request: Request) {
         errors: [] as string[],
       },
       netWorthUpdate: { success: 0, failed: 0, errors: [] as string[] },
+      navHistory: { success: 0, rows: 0, errors: [] as string[] },
       metadataUpdate: { success: 0, errors: [] as string[] },
       signalSnapshots: { saved: 0, errors: [] as string[] },
       dailyProfit: { success: 0, failed: 0, errors: [] as string[] },
@@ -204,6 +206,15 @@ export async function POST(request: Request) {
       results.netWorthUpdate.errors.push(
         `更新净值失败: ${error instanceof Error ? error.message : "未知错误"}`,
       );
+    }
+
+    // 增量维护复权净值；新基金或缺少续接点时会自动补齐约 5 年历史
+    try {
+      const funds = await prisma.fund.findMany({ select: { id: true, code: true } });
+      const sync = await syncFundNavHistory(funds, "incremental");
+      results.navHistory = { success: sync.success, rows: sync.rows, errors: sync.errors };
+    } catch (error) {
+      results.navHistory.errors.push(error instanceof Error ? error.message : "复权净值同步失败");
     }
 
     // 保存当日 T-1 研究信号快照，供后续信号复盘和历史回测使用。

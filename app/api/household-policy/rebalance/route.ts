@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getAuthenticatedUserId } from "@/lib/auth-scope";
+import { parseRebalanceFunds } from "@/lib/fund-signal-engine";
 
 const categories = ["EQUITY", "FIXED_INCOME", "GOLD", "CASH_FLOW", "OTHER"] as const;
 
@@ -28,5 +29,5 @@ export async function GET(request: Request) {
   });
   const cashFlow = rows.find((row) => row.category === "CASH_FLOW");
   const emergencyCashAmount = Number(policy?.emergencyCashAmount ?? 0);
-  return NextResponse.json({ total, generatedAt: new Date().toISOString(), band, emergencyCashAmount, cashReserveGap: Math.max(0, emergencyCashAmount - (cashFlow?.currentValue || 0)), rows, note: "金额是家庭层面的再平衡参考，不是自动交易订单；实际买入来源应优先使用新增现金，卖出前请确认税费、赎回到账和现金安全垫。" });
+  return NextResponse.json({ total, generatedAt: new Date().toISOString(), band, emergencyCashAmount, cashReserveGap: Math.max(0, emergencyCashAmount - (cashFlow?.currentValue || 0)), rebalanceFunds: parseRebalanceFunds(policy?.rebalanceFundsJson), rows, note: "为权益、固收、黄金指定再平衡基金后，首页计划会按市值缺口的 25% 分批生成买卖动作（同一基金 30 天一次，买入不动用现金安全垫）；系统不会自动下单，卖出前请确认赎回费和到账时间。" });
 }

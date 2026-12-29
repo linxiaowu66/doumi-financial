@@ -94,6 +94,7 @@ model HouseholdAssetPolicy {
   rebalanceBandPercent Decimal  @default(5) @db.Decimal(5, 2)
   targetAllocationJson String   @db.Text
   reviewFrequency      String   @default("MONTHLY") @db.VarChar(20)
+  rebalanceFundsJson   String?  @db.Text // 各大类指定的再平衡基金 { EQUITY: fundId, ... }
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
 }
@@ -468,6 +469,7 @@ model FundNetWorthHistory {
   fund      Fund     @relation(fields: [fundId], references: [id], onDelete: Cascade)
   date      String // 净值日期 YYYY-MM-DD
   netWorth  Decimal  @db.Decimal(10, 4) // 净值
+  adjustedNetWorth Decimal? @db.Decimal(18, 6) // 按日增长率链接的复权净值，仅用于信号和回测
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 

@@ -414,7 +414,7 @@ export default function HomePage() {
           >
             <Alert type={investmentPlan.gate === "BLOCKED" ? "warning" : investmentPlan.gate === "READY" ? "success" : "info"} showIcon message={investmentPlan.decision} />
             {investmentPlan.guardrails.length > 0 && <div style={{ marginTop: 10, color: "#ad6800", fontSize: 12 }}>{investmentPlan.guardrails.join("；")}</div>}
-            {investmentPlan.actions.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无需要执行的动作" /> : <List size="small" style={{ marginTop: 10 }} dataSource={investmentPlan.actions} renderItem={(action) => {
+            {investmentPlan.actions.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无需要执行的动作" /> : <List size="small" itemLayout={isMobile ? "vertical" : "horizontal"} style={{ marginTop: 10 }} dataSource={investmentPlan.actions} renderItem={(action) => {
               const signal = action.fundId ? fundSignals.find((item) => item.fundId === action.fundId) : null;
               const execution = action.fundId ? signalExecutions[action.fundId] : null;
               return <List.Item actions={signal && !execution ? [<Button key="execute" size="small" onClick={() => confirmSignalExecution(signal)}>记录执行</Button>, <Button key="skip" size="small" onClick={() => void saveSignalExecution(signal, "SKIPPED", 0)}>跳过</Button>] : execution ? [<Tag key="status" color={execution.status === "SKIPPED" ? "default" : "blue"}>{execution.status === "SKIPPED" ? "已跳过" : `已记录 ¥${execution.executedAmount.toLocaleString()}`}</Tag>] : []}>

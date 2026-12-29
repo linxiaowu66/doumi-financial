@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getAuthenticatedUserId } from "@/lib/auth-scope";
+import { parseRebalanceFunds } from "@/lib/fund-signal-engine";
 
 const DEFAULT_ALLOCATION = { EQUITY: 40, FIXED_INCOME: 30, GOLD: 10, CASH_FLOW: 20, OTHER: 0 };
 const CATEGORIES = Object.keys(DEFAULT_ALLOCATION);
@@ -24,11 +25,12 @@ export async function GET() {
   const userId = await getAuthenticatedUserId();
   if (!userId) return NextResponse.json({ error: "未登录" }, { status: 401 });
   const policy = await prisma.householdAssetPolicy.findUnique({ where: { userId } });
-  return NextResponse.json(policy ? { ...policy, targetAllocation: JSON.parse(policy.targetAllocationJson) } : {
+  return NextResponse.json(policy ? { ...policy, targetAllocation: JSON.parse(policy.targetAllocationJson), rebalanceFunds: parseRebalanceFunds(policy.rebalanceFundsJson) } : {
     annualReturnTarget: 5,
     emergencyCashAmount: 0,
     rebalanceBandPercent: 5,
     targetAllocation: DEFAULT_ALLOCATION,
+    rebalanceFunds: parseRebalanceFunds(null),
     reviewFrequency: "MONTHLY",
   });
 }
@@ -42,15 +44,22 @@ export async function PUT(request: Request) {
     const emergencyCashAmount = numberValue(body.emergencyCashAmount);
     const rebalanceBandPercent = numberValue(body.rebalanceBandPercent, 5);
     const targetAllocation = parseAllocation(body.targetAllocation);
+    const rebalanceFunds = parseRebalanceFunds(JSON.stringify(body.rebalanceFunds ?? {}));
+    const fundIds = Object.values(rebalanceFunds).filter((id): id is number => id !== null);
+    if (fundIds.length > 0) {
+      const owned = await prisma.fund.count({ where: { id: { in: fundIds }, direction: { userId } } });
+      if (owned !== new Set(fundIds).size) return NextResponse.json({ error: "再平衡基金必须是当前账户下的基金" }, { status: 400 });
+    }
+    const rebalanceFundsJson = JSON.stringify(rebalanceFunds);
     if (annualReturnTarget < 0 || annualReturnTarget > 100 || emergencyCashAmount < 0 || rebalanceBandPercent < 0 || rebalanceBandPercent > 50) {
       return NextResponse.json({ error: "家庭资产政策参数超出范围" }, { status: 400 });
     }
     const policy = await prisma.householdAssetPolicy.upsert({
       where: { userId },
-      update: { annualReturnTarget, emergencyCashAmount, rebalanceBandPercent, targetAllocationJson: JSON.stringify(targetAllocation), reviewFrequency: "MONTHLY" },
-      create: { userId, annualReturnTarget, emergencyCashAmount, rebalanceBandPercent, targetAllocationJson: JSON.stringify(targetAllocation), reviewFrequency: "MONTHLY" },
+      update: { annualReturnTarget, emergencyCashAmount, rebalanceBandPercent, targetAllocationJson: JSON.stringify(targetAllocation), rebalanceFundsJson, reviewFrequency: "MONTHLY" },
+      create: { userId, annualReturnTarget, emergencyCashAmount, rebalanceBandPercent, targetAllocationJson: JSON.stringify(targetAllocation), rebalanceFundsJson, reviewFrequency: "MONTHLY" },
     });
-    return NextResponse.json({ ...policy, targetAllocation });
+    return NextResponse.json({ ...policy, targetAllocation, rebalanceFunds });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "保存家庭资产政策失败" }, { status: 400 });
   }

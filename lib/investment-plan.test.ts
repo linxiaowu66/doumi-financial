@@ -37,5 +37,24 @@ test("turns household allocation gaps into review items", () => {
       },
     });
     assert.equal(plan.actions[0]?.kind, "REVIEW");
-    assert.match(plan.actions[0]?.reason || "", /不直接生成基金买卖订单/);
+    assert.match(plan.actions[0]?.reason || "", /未指定再平衡基金/);
+});
+
+test("rebalance orders replace the review item and missing reserve is flagged", () => {
+    const plan = buildInvestmentPlan({
+      ...base,
+      rebalance: {
+        cashReserveGap: 0,
+        emergencyCashAmount: 0,
+        rebalanceFunds: { EQUITY: 1 },
+        rows: [{ category: "EQUITY", currentPercent: 60, targetPercent: 45, gapAmount: -15000, recommendedAction: "SELL", recommendedAmount: 15000, status: "OVERWEIGHT" }],
+      },
+      signals: [
+        { fundId: 1, fundName: "宽基", directionName: "核心", action: "SELL", actionAmount: 3700, signal: "再平衡卖出", signalRank: 1, reason: "超配", dataFresh: true, dataPoints: 300, rebalanceCategory: "EQUITY" },
+        { fundId: 2, fundName: "主题", directionName: "卫星", action: "SELL", actionAmount: 5000, signal: "止损减仓", signalRank: 5, reason: "亏损", dataFresh: true, dataPoints: 300 },
+      ],
+    });
+    assert.equal(plan.gate, "REVIEW");
+    assert.match(plan.guardrails.join(), /现金安全垫未设置/);
+    assert.deepEqual(plan.actions.map((action) => action.title), ["止损减仓 · 主题", "再平衡卖出 · 宽基"]);
 });
