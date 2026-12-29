@@ -106,6 +106,7 @@ export default function NetWorthChart({ fundId, fundName, isMobile }: NetWorthCh
               tickFormatter={formatDate}
               tick={{ fontSize: 11 }}
               interval="preserveStartEnd"
+              minTickGap={24}
             />
             <YAxis
               domain={[yMin, yMax]}

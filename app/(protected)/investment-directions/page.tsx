@@ -124,7 +124,7 @@ export default function InvestmentDirectionsPage() {
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 p-4 md:p-8">
+    <div className="page-shell min-h-screen bg-gray-50 p-4 md:p-8">
       <div className="max-w-7xl mx-auto">
         <Card className="mb-4 md:mb-6">
           <Flex

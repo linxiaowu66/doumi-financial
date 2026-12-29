@@ -59,8 +59,9 @@ export default function FundHeader({
           gap={isMobile ? 12 : 0}
         >
           <Flex
-            align="center"
-            gap="middle"
+            align={isMobile ? "flex-start" : "center"}
+            vertical={isMobile}
+            gap={isMobile ? 8 : "middle"}
             wrap="wrap"
             style={{ width: isMobile ? "100%" : "auto" }}
           >

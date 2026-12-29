@@ -82,6 +82,9 @@ export default function FundList({
   const [collapsedCategories, setCollapsedCategories] = useState<Set<string>>(
     new Set(),
   );
+  const [expandedLiquidated, setExpandedLiquidated] = useState<Set<string>>(
+    new Set(),
+  );
   const initializedCategories = useRef(new Set<string>());
 
   useEffect(() => {
@@ -619,7 +622,9 @@ export default function FundList({
                   yesterdayNet === undefined
                 )
                   return "-";
-                const p = stats.holdingShares * (latest - yesterdayNet);
+                const raw = stats.holdingShares * (latest - yesterdayNet);
+                // 已清仓或份额极小时避免显示 "+¥-0"
+                const p = Math.abs(raw) < 0.005 ? 0 : raw;
                 return (
                   <span style={{ color: p >= 0 ? "#cf1322" : "#3f8600" }}>
                     {p >= 0 ? "+" : ""}¥{p.toLocaleString()}
@@ -1004,9 +1009,33 @@ export default function FundList({
             >
               {!isCollapsed && (isMobile ? (
                 // 移动端：卡片列表
-                <div>
-                  {categoryFunds.map((fund) => renderMobileFundCard(fund))}
-                </div>
+                (() => {
+                  // 已清仓基金默认收起，避免手机上长列表都是 0 持仓卡片
+                  const activeFunds = categoryFunds.filter((fund) => !isFundLiquidated(fundsStats.get(fund.id)));
+                  const liquidatedFunds = categoryFunds.filter((fund) => isFundLiquidated(fundsStats.get(fund.id)));
+                  const showLiquidated = expandedLiquidated.has(category) || activeFunds.length === 0;
+                  return (
+                    <div>
+                      {activeFunds.map((fund) => renderMobileFundCard(fund))}
+                      {liquidatedFunds.length > 0 && activeFunds.length > 0 && (
+                        <Button
+                          block
+                          type="dashed"
+                          onClick={() => setExpandedLiquidated((current) => {
+                            const next = new Set(current);
+                            if (next.has(category)) next.delete(category);
+                            else next.add(category);
+                            return next;
+                          })}
+                          style={{ marginBottom: showLiquidated ? 12 : 0 }}
+                        >
+                          {showLiquidated ? "收起" : "展开"}已清仓 {liquidatedFunds.length} 只
+                        </Button>
+                      )}
+                      {showLiquidated && liquidatedFunds.map((fund) => renderMobileFundCard(fund))}
+                    </div>
+                  );
+                })()
               ) : (
                 // 桌面端：表格
                 <Table

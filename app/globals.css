@@ -153,3 +153,49 @@ body {
   background-color: rgba(27, 31, 35, 0.05);
   border-radius: 3px;
 }
+
+/* ---------- 移动端通用适配（≤767px，与 AdminLayout 的 isMobile 断点一致） ---------- */
+@media (max-width: 767px) {
+  /* 页面外层灰底容器：移动端由 AdminLayout 提供 8px 外边距，这里不再叠加留白 */
+  .page-shell {
+    padding: 0 !important;
+    background: transparent !important;
+    min-height: auto !important;
+  }
+
+  /* 卡片内边距收紧，嵌套卡片再收紧一级 */
+  .ant-layout-content .ant-card .ant-card-head {
+    padding: 0 14px;
+    min-height: 48px;
+  }
+  .ant-layout-content .ant-card .ant-card-body {
+    padding: 14px;
+  }
+  .ant-layout-content .ant-card .ant-card .ant-card-head {
+    padding: 0 12px;
+  }
+  .ant-layout-content .ant-card .ant-card .ant-card-body {
+    padding: 12px;
+  }
+
+  /* 卡片标题不再被右侧标签挤成省略号：标题可换行，右侧内容换到下一行 */
+  .ant-layout-content .ant-card-head-wrapper {
+    flex-wrap: wrap;
+    row-gap: 4px;
+    padding: 10px 0;
+  }
+  .ant-layout-content .ant-card-head-title {
+    white-space: normal;
+    overflow: visible;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .ant-layout-content .ant-card-extra {
+    margin-inline-start: auto;
+  }
+
+  /* 大额数字在窄卡片里缩小字号，避免溢出卡片 */
+  .ant-layout-content .ant-statistic .ant-statistic-content {
+    font-size: 20px;
+  }
+}

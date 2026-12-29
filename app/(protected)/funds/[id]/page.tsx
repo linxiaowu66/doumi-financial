@@ -726,6 +726,7 @@ export default function FundDetailPage({
 
   return (
     <div
+      className="page-shell"
       style={{
         minHeight: "100vh",
         padding: isMobile ? "8px" : "32px",

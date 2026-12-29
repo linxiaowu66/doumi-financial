@@ -727,7 +727,7 @@ export default function HouseholdAssetsPage() {
                   </Descriptions.Item>
                   {asset.remark && <Descriptions.Item label="备注">{asset.remark}</Descriptions.Item>}
                 </Descriptions>
-                <Flex vertical gap={8} style={{ marginTop: "auto" }}>
+                <Flex gap={8} style={{ marginTop: "auto" }}>
                   <Button block onClick={() => openAsset(asset)}>编辑账户</Button>
                   <Button block onClick={() => openAssetHistory(asset)}>月份记录（{asset.histories.length}）</Button>
                 </Flex>
@@ -909,7 +909,7 @@ export default function HouseholdAssetsPage() {
   );
 
   return (
-    <div className="min-h-screen bg-gray-50 p-4 md:p-8">
+    <div className="page-shell min-h-screen bg-gray-50 p-4 md:p-8">
       <div className="mx-auto max-w-7xl">
         <Flex justify="space-between" align="flex-start" gap={16} wrap style={{ marginBottom: 20 }}>
           <div>
@@ -972,10 +972,10 @@ export default function HouseholdAssetsPage() {
 
         <Spin spinning={loading}>
           <Row gutter={[16, 16]} style={{ marginBottom: 20 }}>
-            <Col xs={12} lg={6}><Card style={{ height: "100%" }}><Statistic title="家庭总资产" value={totals.all} precision={2} prefix="¥" styles={{ content: { fontSize: 22 } }} /></Card></Col>
-            <Col xs={12} lg={6}><Card style={{ height: "100%" }}><Statistic title="投资资产" value={totals.investments} precision={2} prefix="¥" styles={{ content: { fontSize: 22, color: "#1677ff" } }} /></Card></Col>
-            <Col xs={12} lg={6}><Card style={{ height: "100%" }}><Statistic title="现金流 / 养老金" value={totals.cash + totals.pension} precision={2} prefix="¥" styles={{ content: { fontSize: 22, color: "#52c41a" } }} /></Card></Col>
-            <Col xs={12} lg={6}><Card style={{ height: "100%" }}><Statistic title="保险到期可退" value={totals.refundable} precision={2} prefix="¥" styles={{ content: { fontSize: 22, color: "#fa8c16" } }} /></Card></Col>
+            <Col xs={12} lg={6}><Card style={{ height: "100%" }}><Statistic title="家庭总资产" value={totals.all} precision={2} prefix="¥" styles={{ content: { fontSize: "clamp(17px, 4.6vw, 22px)" } }} /></Card></Col>
+            <Col xs={12} lg={6}><Card style={{ height: "100%" }}><Statistic title="投资资产" value={totals.investments} precision={2} prefix="¥" styles={{ content: { fontSize: "clamp(17px, 4.6vw, 22px)", color: "#1677ff" } }} /></Card></Col>
+            <Col xs={12} lg={6}><Card style={{ height: "100%" }}><Statistic title="现金流 / 养老金" value={totals.cash + totals.pension} precision={2} prefix="¥" styles={{ content: { fontSize: "clamp(17px, 4.6vw, 22px)", color: "#52c41a" } }} /></Card></Col>
+            <Col xs={12} lg={6}><Card style={{ height: "100%" }}><Statistic title="保险到期可退" value={totals.refundable} precision={2} prefix="¥" styles={{ content: { fontSize: "clamp(17px, 4.6vw, 22px)", color: "#fa8c16" } }} /></Card></Col>
           </Row>
 
           <Card title="家庭资产配置" style={{ marginBottom: 20 }}>
@@ -1011,7 +1011,7 @@ export default function HouseholdAssetsPage() {
                   <BarChart data={allocationPercentHistory} margin={{ top: 16, right: 8, left: 4, bottom: 4 }}>
                     <CartesianGrid strokeDasharray="3 3" />
                     <XAxis dataKey="month" interval="preserveStartEnd" minTickGap={8} />
-                    <YAxis domain={[0, 100]} tickFormatter={(value) => `${value}%`} />
+                    <YAxis domain={[0, 100]} width={44} tickFormatter={(value) => `${Math.round(Number(value))}%`} />
                     <ChartTooltip formatter={(value) => `${Number(value).toFixed(1)}%`} />
                     <Legend formatter={(value) => allocationLabels[value as AllocationCategory]} />
                     {(Object.keys(allocationLabels) as AllocationCategory[]).map((category) => <Bar key={category} dataKey={category} name={category} stackId="allocation" fill={allocationColors[category]} />)}
@@ -1027,7 +1027,7 @@ export default function HouseholdAssetsPage() {
                 <ResponsiveContainer>
                   <LineChart data={history} margin={{ top: 16, right: 8, left: 4, bottom: 4 }}>
                     <CartesianGrid strokeDasharray="3 3" />
-                    <XAxis dataKey="month" interval="preserveStartEnd" minTickGap={8} tick={MonthAxisTick} tickLine={false} />
+                    <XAxis dataKey="month" interval="preserveStartEnd" minTickGap={28} tick={MonthAxisTick} tickLine={false} />
                     <YAxis width={52} tickFormatter={(value) => formatWanAxis(Number(value))} />
                     <ChartTooltip formatter={(value) => money(Number(value))} />
                     <Legend

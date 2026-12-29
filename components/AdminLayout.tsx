@@ -294,10 +294,11 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
         </Header>
         <Content
           style={{
-            margin: isMobile ? "16px 8px" : "24px 16px",
-            padding: isMobile ? 16 : 24,
+            margin: isMobile ? 8 : "24px 16px",
+            padding: isMobile ? 0 : 24,
             minHeight: 280,
-            background: colorBgContainer,
+            // 移动端去掉外层白底和内边距，让页面里的卡片直接铺满，避免多层留白
+            background: isMobile ? "transparent" : colorBgContainer,
             borderRadius: borderRadiusLG,
           }}
         >

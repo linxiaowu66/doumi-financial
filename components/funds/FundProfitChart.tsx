@@ -324,6 +324,7 @@ export default function FundProfitChart({ fundId, isMobile }: FundProfitChartPro
                 tickFormatter={(d: string) => d.slice(5)}
                 tick={{ fontSize: 11 }}
                 interval="preserveStartEnd"
+                minTickGap={24}
               />
               <YAxis
                 domain={[yMin, yMax]}
