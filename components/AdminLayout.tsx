@@ -22,6 +22,7 @@ import {
   SettingOutlined,
   BankOutlined,
   SlidersOutlined,
+  AuditOutlined,
 } from "@ant-design/icons";
 import type { MenuProps } from "antd";
 import Link from "next/link";
@@ -133,6 +134,14 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
       },
     },
     {
+      key: "/household-review",
+      icon: <AuditOutlined />,
+      label: <Link href="/household-review">家庭体检</Link>,
+      onClick: () => {
+        if (isMobile) setDrawerVisible(false);
+      },
+    },
+    {
       key: "/strategy-center",
       icon: <SlidersOutlined />,
       label: <Link href="/strategy-center">策略中枢</Link>,
@@ -157,6 +166,7 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
       return "/investment-directions";
     if (pathname.startsWith("/household-assets")) return "/household-assets";
     if (pathname.startsWith("/strategy-center")) return "/strategy-center";
+    if (pathname.startsWith("/household-review")) return "/household-review";
     if (pathname.startsWith("/settings")) return "/settings";
     return "/dashboard";
   };

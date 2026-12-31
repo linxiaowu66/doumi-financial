@@ -133,6 +133,7 @@ export default function HomePage() {
   const [fundSignals, setFundSignals] = useState<FundSignal[]>([]);
   const [signalExecutions, setSignalExecutions] = useState<Record<number, SignalExecution>>({});
   const [investmentPlan, setInvestmentPlan] = useState<InvestmentPlan | null>(null);
+  const [review, setReview] = useState<{ counts: Record<"alert" | "warn" | "info" | "ok", number>; yearRate: number | null } | null>(null);
   const displayLastTradeDate = summary?.lastTradeDate || "";
 
   // 检测屏幕尺寸
@@ -155,6 +156,7 @@ export default function HomePage() {
       loadSummary();
       loadFundSignals();
       loadInvestmentPlan();
+      loadReview();
     }
   }, [status, router]);
 
@@ -167,6 +169,18 @@ export default function HomePage() {
       console.error("加载投资方向失败:", error);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const loadReview = async () => {
+    try {
+      const response = await fetch("/api/household-review", { cache: "no-store" });
+      if (!response.ok) return;
+      const data = await response.json() as { counts: Record<"alert" | "warn" | "info" | "ok", number>; returns: { scopes: Array<{ key: string; periods: Array<{ key: string; rate: number | null }> }> } };
+      const year = data.returns.scopes.find((scope) => scope.key === "household")?.periods.find((period) => period.key === "year");
+      setReview({ counts: data.counts, yearRate: year?.rate ?? null });
+    } catch (error) {
+      console.error("加载家庭体检失败:", error);
     }
   };
 
@@ -404,6 +418,22 @@ export default function HomePage() {
               该收益率只是基于当前市值的数学缺口，不代表收益承诺；实际投入字段表示持仓成本，不等同于可用现金。
             </div>
           </Card>
+        )}
+
+        {review && (
+          <Link href="/household-review" style={{ display: "block", marginBottom: isMobile ? 12 : 16 }}>
+            <Alert
+              type={review.counts.alert > 0 ? "error" : review.counts.warn > 0 ? "warning" : "success"}
+              showIcon
+              message={
+                <span>
+                  家庭体检：{review.counts.alert > 0 && `${review.counts.alert} 项严重、`}{review.counts.warn} 项警告、{review.counts.info} 项提示
+                  {review.yearRate !== null && <span style={{ color: "#8c8c8c" }}> · 基金方向今年 {review.yearRate >= 0 ? "+" : ""}{review.yearRate.toFixed(2)}%</span>}
+                </span>
+              }
+              action={<span style={{ color: "#1677ff", whiteSpace: "nowrap" }}>查看</span>}
+            />
+          </Link>
         )}
 
         {investmentPlan && (
