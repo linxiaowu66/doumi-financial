@@ -20,7 +20,7 @@ const rebalanceFields = [
   ["GOLD", "黄金再平衡基金"],
 ] as const;
 
-type Policy = { annualReturnTarget: number; emergencyCashAmount: number; rebalanceBandPercent: number; satelliteCapPercent?: number; targetAllocation: Record<string, number>; rebalanceFunds?: Record<string, number | null> };
+type Policy = { annualReturnTarget: number; emergencyCashAmount: number; rebalanceBandPercent: number; satelliteCapPercent?: number; valuationLowPercentile?: number; valuationHighPercentile?: number; valuationSellPercentile?: number; targetAllocation: Record<string, number>; rebalanceFunds?: Record<string, number | null> };
 type BenchmarkData = {
   year: number;
   asOf: string;
@@ -28,7 +28,9 @@ type BenchmarkData = {
   benchmark: { rate: number | null; coveredWeight: number; classes: Array<{ category: string; label: string; weight: number; fundName: string | null; return: number | null; assumed: boolean }> };
   note: string;
 };
-type FundOption = { fundId: number; fundName: string; directionName: string; assetClass: string; marketValue: number; purchaseBlocked: boolean };
+type FundValuation = { indexCode: string; name: string; metric: string; percentile: number; date: string; tier: "LOW" | "FAIR" | "HIGH"; stale: boolean; sellRun: { start: string; points: number } | null };
+type FundOption = { fundId: number; fundName: string; directionName: string; assetClass: string; marketValue: number; purchaseBlocked: boolean; signal?: string; valuation?: FundValuation | null };
+const TIER_TAG: Record<FundValuation["tier"], { label: string; color: string }> = { LOW: { label: "低估", color: "green" }, FAIR: { label: "正常", color: "blue" }, HIGH: { label: "高估", color: "orange" } };
 type Holding = { id?: number; fundCode?: string | null; fundName: string; assetClass?: string | null; marketValue: number | null; weight?: number | null; confidence?: number | null; note?: string | null; asOfDate?: string };
 type Account = { id: number; name: string; managerName: string | null; strategyName: string | null; platform: string; sourceType: string; qiemanUserPropertyId: string | null; qiemanUserPropertyIds: string | null; qiemanTokenConfigured: boolean; asOfDate: string | null; householdAsset: { balance: string; asOfDate: string } | null; holdings: Holding[]; imports: Array<{ id: number; asOfDate: string; sourceFileNames: string | null; createdAt: string }> };
 type HouseholdAllocation = { category: string; value: number };
@@ -52,6 +54,7 @@ export default function StrategyCenterPage() {
   const [householdAllocation, setHouseholdAllocation] = useState<HouseholdAllocation[]>([]);
   const [latestRuns, setLatestRuns] = useState<Record<string, SyncRun | null>>({});
   const [syncingMetadata, setSyncingMetadata] = useState(false);
+  const [syncingValuation, setSyncingValuation] = useState(false);
   const [rebalanceData, setRebalanceData] = useState<RebalanceData | null>(null);
   const [backtestData, setBacktestData] = useState<PortfolioBacktestData | null>(null);
   const [backtesting, setBacktesting] = useState(false);
@@ -139,6 +142,23 @@ export default function StrategyCenterPage() {
       setSyncingMetadata(false);
     }
   };
+
+  const refreshValuation = async () => {
+    setSyncingValuation(true);
+    try {
+      const response = await fetch("/api/index-valuations", { method: "POST" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "指数估值同步失败");
+      message.success(`指数估值已更新 ${data.count} 条（${data.asOfDate ?? "日期未知"}）`);
+      await load();
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "指数估值同步失败");
+    } finally {
+      setSyncingValuation(false);
+    }
+  };
+
+  const valuationRows = useMemo(() => fundOptions.filter((item) => item.valuation), [fundOptions]);
 
   const backfillNavHistory = () => Modal.confirm({
     title: "补齐历史净值",
@@ -293,6 +313,12 @@ export default function StrategyCenterPage() {
               <Col xs={24} sm={12} md={6}><Form.Item name="rebalanceBandPercent" label="再平衡允许偏离（百分点）"><InputNumber min={0} max={50} precision={2} style={{ width: "100%" }} /></Form.Item></Col>
               <Col xs={24} sm={12} md={6}><Form.Item name="satelliteCapPercent" label="卫星仓位上限（%）" tooltip="趋势策略基金（主题、行业等）合计市值占家庭总资产的上限，超过后暂停它们的买入"><InputNumber min={0} max={100} precision={2} style={{ width: "100%" }} /></Form.Item></Col>
             </Row>
+            <Text strong>估值节奏</Text>
+            <Row gutter={[16, 8]} style={{ marginTop: 8 }}>
+              <Col xs={24} sm={8}><Form.Item name="valuationLowPercentile" label="低估：百分位低于（%）" tooltip="关联指数的估值百分位低于该值时，常规分批买入金额 ×1.5"><InputNumber min={0} max={100} precision={0} style={{ width: "100%" }} /></Form.Item></Col>
+              <Col xs={24} sm={8}><Form.Item name="valuationHighPercentile" label="高估：百分位不低于（%）" tooltip="达到该值时暂停常规分批买入；再平衡买入不受影响"><InputNumber min={0} max={100} precision={0} style={{ width: "100%" }} /></Form.Item></Col>
+              <Col xs={24} sm={8}><Form.Item name="valuationSellPercentile" label="高位减仓：百分位不低于（%）" tooltip="首次进入该区间时建议卖出该基金市值的 20%，每个区间只提醒一次，跳过即继续持有"><InputNumber min={0} max={100} precision={0} style={{ width: "100%" }} /></Form.Item></Col>
+            </Row>
             <Text strong>家庭目标配置</Text>
             <Row gutter={[16, 8]} style={{ marginTop: 8 }}>
               {allocationFields.map(([key, label]) => <Col xs={24} sm={12} md={8} key={key}><Form.Item name={["targetAllocation", key]} label={label}><InputNumber min={0} max={100} precision={2} suffix="%" style={{ width: "100%" }} /></Form.Item></Col>)}
@@ -353,14 +379,43 @@ export default function StrategyCenterPage() {
           </Space>
         </Card>
 
+        <Card title="指数估值" style={{ marginBottom: 16 }} extra={<Button size="small" icon={<ReloadOutlined />} onClick={() => void refreshValuation()} loading={syncingValuation}>同步估值</Button>}>
+          {valuationRows.length === 0 ? (
+            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有基金关联估值指数。在投资方向里编辑基金，选择“估值指数”后，这里会显示估值档位。" />
+          ) : (
+            <List
+              dataSource={valuationRows}
+              renderItem={(item) => {
+                const valuation = item.valuation!;
+                return (
+                  <List.Item style={{ paddingInline: 0 }}>
+                    <Flex justify="space-between" align="center" wrap gap={8} style={{ width: "100%" }}>
+                      <div style={{ minWidth: 0, flex: "1 1 220px" }}>
+                        <Text strong style={{ wordBreak: "break-all" }}>{item.fundName}</Text>
+                        <div><Text type="secondary" style={{ fontSize: 12 }}>{item.directionName} · {valuation.name} · {valuation.date}</Text></div>
+                      </div>
+                      <Space size={8} wrap>
+                        <Text>{valuation.metric} 百分位 <Text strong>{valuation.percentile.toFixed(1)}%</Text></Text>
+                        {valuation.stale ? <Tag>数据过期</Tag> : <Tag color={TIER_TAG[valuation.tier].color} style={{ margin: 0 }}>{TIER_TAG[valuation.tier].label}</Tag>}
+                        {item.signal && ["估值偏高暂缓", "估值高位减仓"].includes(item.signal) && <Tag color="red" style={{ margin: 0 }}>{item.signal}</Tag>}
+                      </Space>
+                    </Flex>
+                  </List.Item>
+                );
+              }}
+            />
+          )}
+          <Text type="secondary" style={{ display: "block", marginTop: 8, fontSize: 12 }}>估值数据来自蛋卷基金公开的指数估值，每日任务自动同步。低估时常规买入加码，高估时暂停常规买入，首次进入高位减仓区间时建议卖出 20%。百分位只反映相对历史的贵贱，不预测短期涨跌。</Text>
+        </Card>
+
         <Card title="数据同步状态" style={{ marginBottom: 16 }}>
           <Row gutter={[16, 12]}>
-            {["NET_WORTH", "QIEMAN", "METADATA"].map((kind) => {
+            {["NET_WORTH", "QIEMAN", "METADATA", "VALUATION"].map((kind) => {
               const run = latestRuns[kind];
-              const label = kind === "NET_WORTH" ? "基金净值" : kind === "QIEMAN" ? "且慢资产" : "基金资料";
-              const running = run?.status === "RUNNING" || (kind === "METADATA" && syncingMetadata);
+              const label = kind === "NET_WORTH" ? "基金净值" : kind === "QIEMAN" ? "且慢资产" : kind === "VALUATION" ? "指数估值" : "基金资料";
+              const running = run?.status === "RUNNING" || (kind === "METADATA" && syncingMetadata) || (kind === "VALUATION" && syncingValuation);
               const status = running ? "同步中" : run?.status === "SUCCESS" ? "最近成功" : run?.status === "FAILED" ? (run.itemCount ? "部分失败" : "最近失败") : "暂无记录";
-              return <Col xs={24} sm={8} key={kind}>
+              return <Col xs={24} sm={12} lg={6} key={kind}>
                 <Card size="small" style={{ height: "100%" }}>
                   <Space direction="vertical" size={4}>
                     <Text strong>{label}</Text>
@@ -369,6 +424,7 @@ export default function StrategyCenterPage() {
                     {!running && run?.errorMessage && <Text type="danger">{run.errorMessage}</Text>}
                     {kind === "METADATA" && <Button size="small" onClick={refreshMetadata} loading={syncingMetadata}>同步基金资料</Button>}
                     {kind === "NET_WORTH" && <Button size="small" onClick={backfillNavHistory} loading={backfilling}>补齐 5 年历史净值</Button>}
+                    {kind === "VALUATION" && <Button size="small" onClick={() => void refreshValuation()} loading={syncingValuation}>同步指数估值</Button>}
                   </Space>
                 </Card>
               </Col>;

@@ -82,7 +82,7 @@ export function buildInvestmentPlan(input: InvestmentPlanInput, generatedAt = ne
     if (signal.action === "BUY" && (cashBlocked || classificationBlocked || hasStaleSignals)) continue;
     if (signal.action === "SELL" && hasStaleSignals) continue;
     const signalTitle = signal.action === "SELL"
-      ? ["止损减仓", "趋势止损", "盈利减仓", "再平衡卖出"].includes(signal.signal) ? signal.signal : "卖出观察"
+      ? ["止损减仓", "趋势止损", "盈利减仓", "估值高位减仓", "再平衡卖出"].includes(signal.signal) ? signal.signal : "卖出观察"
       : signal.signal === "再平衡买入"
         ? "再平衡买入"
         : signal.signal === "分批买入"

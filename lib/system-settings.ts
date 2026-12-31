@@ -15,6 +15,7 @@ export const DEFAULT_SETTINGS = {
   ai_gemini_key: "",
   ai_gemini_base_url: "https://generativelanguage.googleapis.com",
   ai_gemini_model: "gemini-2.0-flash",
+  valuation_provider: "DANJUAN",
 };
 
 export async function getSystemSettings() {

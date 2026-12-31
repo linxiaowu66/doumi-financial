@@ -85,6 +85,7 @@ export async function POST(request: Request) {
       takeProfitTrigger = 8,
       takeProfitDrawdown = 3,
       takeProfitSellPercent = 50,
+      valuationIndexCode = null,
     } = body;
 
     if (!directionId || !code || !name) {
@@ -96,6 +97,10 @@ export async function POST(request: Request) {
 
     if (!['CORE', 'TREND'].includes(strategyType)) {
       return NextResponse.json({ error: '投资策略类型无效' }, { status: 400 });
+    }
+
+    if (valuationIndexCode !== null && (typeof valuationIndexCode !== 'string' || valuationIndexCode.length > 40)) {
+      return NextResponse.json({ error: '估值指数代码无效' }, { status: 400 });
     }
 
     const takeProfitValues = [takeProfitTrigger, takeProfitDrawdown, takeProfitSellPercent];
@@ -121,6 +126,7 @@ export async function POST(request: Request) {
         takeProfitTrigger: Number(takeProfitTrigger),
         takeProfitDrawdown: Number(takeProfitDrawdown),
         takeProfitSellPercent: Number(takeProfitSellPercent),
+        valuationIndexCode: valuationIndexCode || null,
       },
       include: {
         direction: true,

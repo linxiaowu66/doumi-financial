@@ -32,6 +32,9 @@ export async function GET() {
     targetAllocation: DEFAULT_ALLOCATION,
     rebalanceFunds: parseRebalanceFunds(null),
     satelliteCapPercent: 8,
+    valuationLowPercentile: 30,
+    valuationHighPercentile: 70,
+    valuationSellPercentile: 90,
     reviewFrequency: "MONTHLY",
   });
 }
@@ -45,6 +48,12 @@ export async function PUT(request: Request) {
     const emergencyCashAmount = numberValue(body.emergencyCashAmount);
     const rebalanceBandPercent = numberValue(body.rebalanceBandPercent, 5);
     const satelliteCapPercent = numberValue(body.satelliteCapPercent, 8);
+    const valuationLowPercentile = numberValue(body.valuationLowPercentile, 30);
+    const valuationHighPercentile = numberValue(body.valuationHighPercentile, 70);
+    const valuationSellPercentile = numberValue(body.valuationSellPercentile, 90);
+    if (!(valuationLowPercentile >= 0 && valuationLowPercentile < valuationHighPercentile && valuationHighPercentile <= valuationSellPercentile && valuationSellPercentile <= 100)) {
+      return NextResponse.json({ error: "估值阈值需满足 0 ≤ 低估 < 高估 ≤ 高位减仓 ≤ 100" }, { status: 400 });
+    }
     const targetAllocation = parseAllocation(body.targetAllocation);
     const rebalanceFunds = parseRebalanceFunds(JSON.stringify(body.rebalanceFunds ?? {}));
     const fundIds = Object.values(rebalanceFunds).filter((id): id is number => id !== null);
@@ -58,8 +67,8 @@ export async function PUT(request: Request) {
     }
     const policy = await prisma.householdAssetPolicy.upsert({
       where: { userId },
-      update: { annualReturnTarget, emergencyCashAmount, rebalanceBandPercent, satelliteCapPercent, targetAllocationJson: JSON.stringify(targetAllocation), rebalanceFundsJson, reviewFrequency: "MONTHLY" },
-      create: { userId, annualReturnTarget, emergencyCashAmount, rebalanceBandPercent, satelliteCapPercent, targetAllocationJson: JSON.stringify(targetAllocation), rebalanceFundsJson, reviewFrequency: "MONTHLY" },
+      update: { annualReturnTarget, emergencyCashAmount, rebalanceBandPercent, satelliteCapPercent, valuationLowPercentile, valuationHighPercentile, valuationSellPercentile, targetAllocationJson: JSON.stringify(targetAllocation), rebalanceFundsJson, reviewFrequency: "MONTHLY" },
+      create: { userId, annualReturnTarget, emergencyCashAmount, rebalanceBandPercent, satelliteCapPercent, valuationLowPercentile, valuationHighPercentile, valuationSellPercentile, targetAllocationJson: JSON.stringify(targetAllocation), rebalanceFundsJson, reviewFrequency: "MONTHLY" },
     });
     return NextResponse.json({ ...policy, targetAllocation, rebalanceFunds });
   } catch (error) {

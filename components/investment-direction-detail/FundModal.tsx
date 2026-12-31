@@ -11,6 +11,8 @@ import {
   Col,
 } from "antd";
 import { FormInstance } from "antd/es/form";
+import { useEffect, useMemo, useState } from "react";
+import { suggestValuationIndex } from "@/lib/index-valuation";
 import { Fund } from "@/types/investment-direction-detail";
 import { useInvestmentConfig } from "@/hooks/use-investment-config";
 
@@ -49,6 +51,23 @@ export default function FundModal({
 }: FundModalProps) {
   const { assetLabel, codeLabel, nameLabel, confirmDaysDefault, isStock } =
     useInvestmentConfig(directionType);
+  const [indices, setIndices] = useState<Array<{ indexCode: string; name: string; metric: string; percentile: number | null; date: string }>>([]);
+  const fundName = Form.useWatch("name", form) as string | undefined;
+  const valuationIndexCode = Form.useWatch("valuationIndexCode", form) as string | null | undefined;
+
+  useEffect(() => {
+    if (!open || isStock || indices.length > 0) return;
+    fetch("/api/index-valuations", { cache: "no-store" })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data) => { if (data?.indices) setIndices(data.indices); })
+      .catch(() => undefined);
+  }, [open, isStock, indices.length]);
+
+  const suggestion = useMemo(() => {
+    if (!fundName || valuationIndexCode) return null;
+    const code = suggestValuationIndex(fundName, indices);
+    return indices.find((item) => item.indexCode === code) ?? null;
+  }, [fundName, valuationIndexCode, indices]);
 
   return (
     <Modal
@@ -130,6 +149,33 @@ export default function FundModal({
               { value: "CORE", label: "长期核心资产" },
               { value: "TREND", label: "高风险趋势资产" },
             ]} />
+          </Form.Item>
+        )}
+
+        {!isStock && (
+          <Form.Item
+            label="估值指数"
+            name="valuationIndexCode"
+            normalize={(value) => value ?? null}
+            tooltip="关联后按该指数的 PE/PB 历史百分位调节买卖节奏：低估加码、高估暂停常规买入、极高时分批减仓。主动基金、债基等不跟踪指数的基金不用关联。"
+            extra={suggestion ? (
+              <span>
+                按基金名称推荐：{suggestion.name}{" "}
+                <Button type="link" size="small" style={{ padding: 0 }} onClick={() => form.setFieldValue("valuationIndexCode", suggestion.indexCode)}>使用</Button>
+              </span>
+            ) : indices.length === 0 ? "暂无估值数据，可先在策略中枢同步指数估值" : undefined}
+          >
+            <Select
+              size="large"
+              allowClear
+              showSearch
+              placeholder="不关联"
+              optionFilterProp="label"
+              options={indices.map((item) => ({
+                value: item.indexCode,
+                label: `${item.name}${item.percentile === null ? "" : ` · ${item.metric} 百分位 ${item.percentile.toFixed(0)}%`}`,
+              }))}
+            />
           </Form.Item>
         )}
 

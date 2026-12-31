@@ -159,17 +159,17 @@ export default function IncomeSummary({ summary, onRefresh, directionType }: Inc
             title={
               <Space>
                 年化收益
-                <Tooltip title="基于累计收益率按复利年化（CAGR），起始日为方向中最早的一笔买入交易日期">
+                <Tooltip title="资金加权年化（XIRR）：按每笔买入、卖出、现金分红的实际日期和当前市值计算，后投入的钱只按实际持有时间计入；资金平均投入不足 90 天不年化">
                   <QuestionCircleOutlined
                     style={{ color: "#1890ff", cursor: "help", fontSize: 12 }}
                   />
                 </Tooltip>
               </Space>
             }
-            value={parseFloat(summary.annualYield || '0')}
+            value={summary.annualYield ? parseFloat(summary.annualYield) : "—"}
             precision={2}
-            suffix="%"
-            valueStyle={{ fontSize: 20, fontWeight: 'bold', color: parseFloat(summary.annualYield || '0') >= 0 ? '#cf1322' : '#3f8600' }}
+            suffix={summary.annualYield ? "%" : undefined}
+            valueStyle={{ fontSize: 20, fontWeight: 'bold', color: !summary.annualYield ? '#bfbfbf' : parseFloat(summary.annualYield) >= 0 ? '#cf1322' : '#3f8600' }}
           />
         </Col>
         <Col xs={24} sm={12} md={6}>

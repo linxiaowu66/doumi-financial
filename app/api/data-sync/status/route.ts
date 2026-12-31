@@ -9,7 +9,7 @@ export async function GET() {
   const orderBy = [{ startedAt: "desc" as const }, { id: "desc" as const }];
   const [runs, entries] = await Promise.all([
     prisma.dataSyncRun.findMany({ where, orderBy, take: 30 }),
-    Promise.all(["NET_WORTH", "QIEMAN", "METADATA"].map(async (kind) =>
+    Promise.all(["NET_WORTH", "QIEMAN", "METADATA", "VALUATION"].map(async (kind) =>
       [kind, await prisma.dataSyncRun.findFirst({ where: { ...where, kind }, orderBy })] as const)),
   ]);
   const latest = Object.fromEntries(entries);

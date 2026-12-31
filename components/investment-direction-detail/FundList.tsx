@@ -36,6 +36,7 @@ import {
 } from "@/types/investment-direction-detail";
 
 import { useInvestmentConfig } from "@/hooks/use-investment-config";
+import { transactionCashFlows, xirr } from "@/lib/xirr";
 
 const { Text } = Typography;
 
@@ -56,6 +57,19 @@ interface FundListProps {
     currentTarget?: CategoryTarget,
   ) => void;
   isFundLiquidated: (stats: FundStats | undefined) => boolean;
+}
+
+// 资金加权年化（XIRR）：按每笔买入、卖出、现金分红的日期和当前市值计算；资金平均投入不足 90 天不年化
+function renderAnnualYield(fund: Fund, stats: FundStats | undefined) {
+  if (!stats || !fund.transactions?.length) return "-";
+  const rate = xirr(transactionCashFlows(fund.transactions, stats.holdingValue ?? 0, fund.netWorthDate || new Date()));
+  if (rate === null) return <Tooltip title="资金平均投入不足 90 天或现金流不足，暂不年化"><span style={{ color: "#bfbfbf" }}>—</span></Tooltip>;
+  return (
+    <span style={{ color: rate >= 0 ? "#cf1322" : "#3f8600" }}>
+      {rate >= 0 ? "+" : ""}
+      {rate.toFixed(2)}%
+    </span>
+  );
 }
 
 export default function FundList({
@@ -370,54 +384,20 @@ export default function FundList({
       },
     },
     {
-      title: "年化收益",
+      title: (
+        <Space>
+          年化收益
+          <Tooltip title="资金加权年化（XIRR）：按每笔买入、卖出、现金分红的实际日期和当前市值计算；资金平均投入不足 90 天不年化">
+            <QuestionCircleOutlined
+              style={{ color: "#1890ff", cursor: "help", fontSize: 12 }}
+            />
+          </Tooltip>
+        </Space>
+      ),
       key: "annualYield",
       align: "right" as const,
       width: 120,
-      render: (_: unknown, record: Fund) => {
-        const stats = fundsStats.get(record.id);
-        if (
-          !stats ||
-          stats.totalProfitRate === undefined ||
-          stats.totalProfitRate === null
-        )
-          return "-";
-        const rate = stats.totalProfitRate; // % cumulative
-
-        // prefer first BUY transaction as holding start, fallback to fund createdAt
-        const firstBuy = record.transactions
-          ?.filter((t: any) => t.type === "BUY")
-          .sort(
-            (a: any, b: any) =>
-              new Date(a.date).getTime() - new Date(b.date).getTime(),
-          )[0];
-
-        const startDate = firstBuy
-          ? new Date(firstBuy.date)
-          : record.createdAt
-            ? new Date(record.createdAt)
-            : null;
-        const now = new Date();
-        const years = startDate
-          ? Math.max(
-              (now.getTime() - startDate.getTime()) /
-                (1000 * 60 * 60 * 24 * 365),
-              1 / 12,
-            )
-          : 1 / 12;
-
-        const factor = 1 + rate / 100;
-        if (factor <= 0) return "-"; // cannot compute CAGR when cumulative factor <= 0
-
-        const annualized = (Math.pow(factor, 1 / years) - 1) * 100;
-        const color = annualized >= 0 ? "#cf1322" : "#3f8600";
-        return (
-          <span style={{ color }}>
-            {annualized >= 0 ? "+" : ""}
-            {annualized.toFixed(2)}%
-          </span>
-        );
-      },
+      render: (_: unknown, record: Fund) => renderAnnualYield(record, fundsStats.get(record.id)),
     },
     {
       title: "待确认",
@@ -649,48 +629,7 @@ export default function FundList({
           <Col span={12}>
             <div style={{ fontSize: 12, color: "#999" }}>年化收益</div>
             <div style={{ fontSize: 14 }}>
-              {(() => {
-                if (
-                  !stats ||
-                  stats.totalProfitRate === undefined ||
-                  stats.totalProfitRate === null
-                )
-                  return "-";
-                const rate = stats.totalProfitRate;
-                // prefer first BUY transaction as holding start, fallback to fund createdAt
-                const firstBuy = fund.transactions
-                  ?.filter((t: any) => t.type === "BUY")
-                  .sort(
-                    (a: any, b: any) =>
-                      new Date(a.date).getTime() - new Date(b.date).getTime(),
-                  )[0];
-
-                const startDate = firstBuy
-                  ? new Date(firstBuy.date)
-                  : fund.createdAt
-                    ? new Date(fund.createdAt)
-                    : null;
-                const now = new Date();
-                const years = startDate
-                  ? Math.max(
-                      (now.getTime() - startDate.getTime()) /
-                        (1000 * 60 * 60 * 24 * 365),
-                      1 / 12,
-                    )
-                  : 1 / 12;
-
-                const factor = 1 + rate / 100;
-                if (factor <= 0) return "-";
-                const annualized = (Math.pow(factor, 1 / years) - 1) * 100;
-                return (
-                  <span
-                    style={{ color: annualized >= 0 ? "#cf1322" : "#3f8600" }}
-                  >
-                    {annualized >= 0 ? "+" : ""}
-                    {annualized.toFixed(2)}%
-                  </span>
-                );
-              })()}
+              {renderAnnualYield(fund, stats)}
             </div>
           </Col>
           <Col span={12}>

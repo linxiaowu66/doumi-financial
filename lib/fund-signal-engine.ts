@@ -5,6 +5,7 @@ import { allocationCategoryForPlatform } from "@/lib/household-assets";
 import { normalizeQiemanHoldingClass } from "@/lib/qieman-client";
 import type { PurchaseStatus } from "@/lib/fund-metadata";
 import { toAdjustedHistory, type HistoryPoint } from "@/lib/fund-nav-history";
+import { describeValuation, fundValuationState, HIGH_VALUATION_SELL_RATIO, LOW_VALUATION_BUY_MULTIPLIER, VALUATION_SELL_FRESH_POINTS, valuationPercentile, type FundValuationState } from "@/lib/index-valuation";
 
 export type SignalAction = "BUY" | "SELL" | "NONE";
 
@@ -74,6 +75,8 @@ export type FundSignal = {
   purchaseBlocked: boolean;
   /** 该基金被指定为家庭某大类的再平衡基金时的大类，否则为 null。 */
   rebalanceCategory: string | null;
+  /** 关联指数的估值状态；未关联或无数据时为 null。 */
+  valuation?: FundValuationState | null;
 };
 
 export type PortfolioRisk = {
@@ -400,6 +403,28 @@ export function parseRebalanceFunds(value: string | null | undefined): Record<st
   }
 }
 
+/** 读取基金关联指数近 120 天的估值，按指数给出当前状态。没有关联指数时不查库。 */
+async function loadValuationStates(codes: Array<string | null>, thresholds: { low: number; high: number; sell: number }, today: string) {
+  const indexCodes = [...new Set(codes.filter((code): code is string => !!code))];
+  const states = new Map<string, FundValuationState>();
+  if (indexCodes.length === 0) return states;
+  const since = dayKey(new Date(Date.now() - 120 * 86400000));
+  const rows = await prisma.indexValuation.findMany({ where: { indexCode: { in: indexCodes }, date: { gte: since } }, orderBy: { date: "asc" } });
+  // 同一指数可能来自多个数据源，按最近更新的数据源取
+  const byIndex = new Map<string, typeof rows>();
+  for (const row of rows) byIndex.set(row.indexCode, [...(byIndex.get(row.indexCode) ?? []), row]);
+  for (const [code, list] of byIndex) {
+    const provider = list.at(-1)!.provider;
+    const history = list.filter((row) => row.provider === provider).map((row) => {
+      const reading = { metric: row.metric as "PE" | "PB", pePercentile: row.pePercentile === null ? null : Number(row.pePercentile), pbPercentile: row.pbPercentile === null ? null : Number(row.pbPercentile) };
+      return { date: row.date, name: row.name, metric: reading.metric, percentile: valuationPercentile(reading) };
+    });
+    const state = fundValuationState(code, history, thresholds, today);
+    if (state) states.set(code, state);
+  }
+  return states;
+}
+
 export async function buildFundSignalResult(userId: number): Promise<FundSignalResult> {
   const cutoff = new Date();
   cutoff.setDate(cutoff.getDate() - 1);
@@ -427,6 +452,11 @@ export async function buildFundSignalResult(userId: number): Promise<FundSignalR
     prisma.householdAsset.findMany({ where: { userId }, select: { name: true, platform: true, strategyName: true, balance: true, remark: true, member: { select: { name: true } }, strategyAccount: { select: { id: true, holdings: { orderBy: [{ asOfDate: "desc" }, { marketValue: "desc" }] } } } } }),
     prisma.householdAssetPolicy.findUnique({ where: { userId } }),
   ]);
+  const valuationByIndex = await loadValuationStates(directions.flatMap((direction) => direction.funds.map((fund) => fund.valuationIndexCode)), {
+    low: Number(policy?.valuationLowPercentile ?? 30),
+    high: Number(policy?.valuationHighPercentile ?? 70),
+    sell: Number(policy?.valuationSellPercentile ?? 90),
+  }, cutoffKey);
   const rebalanceFunds = parseRebalanceFunds(policy?.rebalanceFundsJson);
   const rebalanceCategoryByFund = new Map(Object.entries(rebalanceFunds).filter(([, fundId]) => fundId).map(([category, fundId]) => [fundId!, category]));
   const tradeTiming = new Map<number, { lastBuy?: Date; lastSell?: Date; waitingBuy: boolean }>();
@@ -436,7 +466,7 @@ export async function buildFundSignalResult(userId: number): Promise<FundSignalR
   for (const direction of directions) {
     const expectedAmount = Number(direction.expectedAmount ?? 0);
     const directionSignals: FundSignal[] = [];
-    const buyCandidates: Array<{ fundId: number; item?: FundSignal; gap: number; priority: number; reason: string }> = [];
+    const buyCandidates: Array<{ fundId: number; item?: FundSignal; gap: number; priority: number; reason: string; multiplier: number }> = [];
     const series = new Map<number, Map<string, number>>();
     const fundData = new Map<number, { history: HistoryPoint[]; latest: number; marketValue: number; holdingCost: number; holdingShares: number }>();
     const categoryHoldingCosts = new Map<string, number>();
@@ -524,6 +554,11 @@ export async function buildFundSignalResult(userId: number): Promise<FundSignalR
         tactical ? !confirmedTrendBreak && newTrigger : spaceBuy || timeBuy
       );
       const buyReady = strategyBuyReady && !purchaseBlocked;
+      const valuationRaw = fund.valuationIndexCode ? valuationByIndex.get(fund.valuationIndexCode) ?? null : null;
+      const valuation = valuationRaw && !valuationRaw.stale ? valuationRaw : null;
+      // 估值首次进入高位减仓区间：每个区间只提醒一次，区间内卖出或跳过（=持有）后不再提醒
+      const valuationSell = !!valuation?.sellRun && holdingCost > 0 && marketValue > 1
+        && valuation.sellRun.points <= VALUATION_SELL_FRESH_POINTS && !handledSince(valuation.sellRun.start);
       let buyCandidate: (typeof buyCandidates)[number] | null = null;
       let signal = "持有";
       let signalRank = 0;
@@ -543,6 +578,11 @@ export async function buildFundSignalResult(userId: number): Promise<FundSignalR
         const pnlText = `${pnl >= 0 ? "盈利" : "亏损"} ¥${Math.abs(pnl).toFixed(0)}（${(pnl / holdingCost * 100).toFixed(1)}%）`;
         if (trendExit.signal === "止损减仓") reasons.push(`持仓${pnlText}，超过成本 ${STOP_LOSS_PERCENT}% 止损线且低于 20 日均线`);
         else reasons.push(`持仓${pnlText}，连续跌破 20 日均线且 20 日均线低于 60 日均线，趋势确认破坏（${breakStart} 起）`);
+      } else if (valuationSell) {
+        signal = "估值高位减仓";
+        signalRank = 3;
+        sellRatio = HIGH_VALUATION_SELL_RATIO;
+        reasons.push(`${valuation!.name} ${valuation!.metric} 历史百分位 ${valuation!.percentile.toFixed(1)}%，自 ${valuation!.sellRun!.start} 起进入高位减仓区间，分批卖出锁定部分收益；跳过即本轮继续持有`);
       } else if (holdingTrendAsset && heldBySkip) {
         signal = "选择持有";
         signalRank = 1;
@@ -574,6 +614,10 @@ export async function buildFundSignalResult(userId: number): Promise<FundSignalR
         else if (purchaseStatus === "SUSPENDED") reasons.push("当前暂停申购，跳过本次买入计划");
         else if (purchaseStatus === "LIMITED") reasons.push(`单日限购 ¥${purchaseLimit?.toLocaleString() ?? "未知"}，低于最低有效建仓额度 ¥${MIN_EFFECTIVE_PURCHASE_LIMIT.toLocaleString()}，跳过本次买入计划`);
         else reasons.push("申购状态未确认，跳过本次买入计划");
+      } else if (buyReady && valuation?.tier === "HIGH") {
+        signal = "估值偏高暂缓";
+        signalRank = 2;
+        reasons.push(`买入条件已满足，但${valuation.name}估值处于高估区间，暂停常规买入，等估值回落`);
       } else if (buyReady) {
         const buyMode = tactical ? "右侧趋势确认买入" : spaceBuy ? "左侧回撤空间买入" : "时间分批买入";
         reasons.push(buyMode);
@@ -582,7 +626,7 @@ export async function buildFundSignalResult(userId: number): Promise<FundSignalR
         reasons.push(`综合评分 ${score}/100`);
         reasons.push(`分类当前市值占预期 ${expectedAmount > 0 ? (categoryMarketValue / expectedAmount * 100).toFixed(1) : "0.0"}%，投入缺口约 ¥${categoryBuyGap.toFixed(0)}`);
         const priority = spaceBuy || (tactical && drawdown >= 12) ? 3 : tactical ? 2 : 1;
-        buyCandidate = { fundId: fund.id, gap: categoryBuyGap, priority, reason: reasons.join("；") };
+        buyCandidate = { fundId: fund.id, gap: categoryBuyGap, priority, reason: reasons.join("；"), multiplier: valuation?.tier === "LOW" ? LOW_VALUATION_BUY_MULTIPLIER : 1 };
         buyCandidates.push(buyCandidate);
       } else if (lastBuy && triggerStart && !newTrigger) {
         reasons.push(`${shanghaiDay(lastBuy)} 已买入，本轮${tactical ? "趋势" : "回撤"}条件持续满足，等待新的买入信号`);
@@ -593,12 +637,14 @@ export async function buildFundSignalResult(userId: number): Promise<FundSignalR
       }
       if (!metadataFresh) reasons.push("基金官方资料超过 180 天未更新");
       if (categoryReview) reasons.push(`个人分类与官方分类可能不一致（${metadataCategory}）`);
+      if (valuationRaw) reasons.push(describeValuation(valuationRaw));
       const signalItem: FundSignal = {
         fundId: fund.id, fundCode: fund.code, fundName: fund.name, directionId: direction.id, directionName: direction.name,
         strategyType: tactical ? "TREND" : "CORE", action: money(marketValue * sellRatio) >= 100 ? "SELL" : "NONE", actionAmount: money(marketValue * sellRatio) >= 100 ? money(marketValue * sellRatio) : 0, signal, signalRank, score, scoreBreakdown, reason: reasons.join("；"), trend: below20 ? "弱于20日均线" : "高于20日均线",
         latestNetWorth: latest || null, return5: pct(return5 ?? 0), return20: pct(return20 ?? 0), return60: pct(return60 ?? 0), marketValue: pct(marketValue), holdingCost: pct(holdingCost), weight: pct(investedPercent), marketWeight: 0, targetPercent,
         ma20: ma20 === null ? null : pct(ma20), ma60: ma60 === null ? null : pct(ma60), volatility20: volatility20 === null ? null : pct(volatility20), currentDrawdown: pct(drawdown), maxDrawdown: pct(historicalMaxDrawdown), dataPoints: history.length, dataDate, dataFresh: !stale, metadataFresh, metadataCategory, assetClass: classification.assetClass,
         purchaseStatus: purchaseStatus ?? "UNKNOWN", purchaseLimit, purchaseRestrictionFresh, purchaseBlocked, rebalanceCategory: rebalanceCategoryByFund.get(fund.id) ?? null,
+        valuation: valuationRaw,
       };
       if (buyCandidate) buyCandidate.item = signalItem;
       if (signalItem.action === "SELL" && signalItem.actionAmount > 0) {
@@ -621,7 +667,7 @@ export async function buildFundSignalResult(userId: number): Promise<FundSignalR
     for (const candidate of selectedByCategory.values()) {
       if (!candidate.item) continue;
       const dailyLimit = candidate.item.purchaseStatus === "LIMITED" ? candidate.item.purchaseLimit : null;
-      const actionAmount = money(Math.min(candidate.gap * 0.25, directionBudget / categoryCount, dailyLimit ?? Infinity));
+      const actionAmount = money(Math.min(candidate.gap * 0.25 * candidate.multiplier, directionBudget / categoryCount, dailyLimit ?? Infinity));
       if (actionAmount < 100) {
         candidate.item.reason = candidate.gap < 1
           ? "该分类已达到预计投入上限（剩余缺口不足 ¥1），本次不生成买入"
@@ -632,7 +678,8 @@ export async function buildFundSignalResult(userId: number): Promise<FundSignalR
       candidate.item.actionAmount = actionAmount;
       candidate.item.signal = "分批买入";
       candidate.item.signalRank = 1;
-      candidate.item.reason = `${candidate.reason}；建议买入约 ¥${actionAmount.toLocaleString()}（目标缺口的 25%，不超过方向剩余预算${dailyLimit === null ? "" : `及单日限额 ¥${dailyLimit.toLocaleString()}`}）`;
+      const valuationNote = candidate.item.valuation ? `；${describeValuation(candidate.item.valuation)}${candidate.multiplier > 1 ? `，低估加码 ×${candidate.multiplier}` : ""}` : "";
+      candidate.item.reason = `${candidate.reason}${valuationNote}；建议买入约 ¥${actionAmount.toLocaleString()}（目标缺口的 ${25 * candidate.multiplier}%，不超过方向剩余预算${dailyLimit === null ? "" : `及单日限额 ¥${dailyLimit.toLocaleString()}`}）`;
     }
     signals.push(...directionSignals);
 

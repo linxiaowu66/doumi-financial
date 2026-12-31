@@ -24,6 +24,7 @@ export interface Fund {
   takeProfitTrigger?: number;
   takeProfitDrawdown?: number;
   takeProfitSellPercent?: number;
+  valuationIndexCode?: string | null;
   transactions?: Transaction[];
   _count?: {
     transactions: number;
@@ -85,7 +86,7 @@ export interface DirectionSummary {
   totalCost: string;
   holdingProfit: string;
   yesterdayProfit?: string;
-  annualYield?: string;
+  annualYield?: string | null;
   totalSellProfit: string;
   totalDividendCash: string;
   totalDividendReinvest: string;

@@ -66,11 +66,15 @@ export async function PUT(
       takeProfitDrawdown,
       takeProfitSellPercent,
       directionId,
+      valuationIndexCode,
     } = body;
 
     const optionalRules = { alertThreshold, takeProfitTrigger, takeProfitDrawdown, takeProfitSellPercent };
     if (strategyType !== undefined && !['CORE', 'TREND'].includes(strategyType)) {
       return NextResponse.json({ error: '投资策略类型无效' }, { status: 400 });
+    }
+    if (valuationIndexCode !== undefined && valuationIndexCode !== null && (typeof valuationIndexCode !== 'string' || valuationIndexCode.length > 40)) {
+      return NextResponse.json({ error: '估值指数代码无效' }, { status: 400 });
     }
     if (Object.values(optionalRules).some((value) => value !== undefined && (!Number.isFinite(Number(value)) || Number(value) < 0 || Number(value) > 100))) {
       return NextResponse.json({ error: '涨跌预警比例必须在 0 到 100 之间' }, { status: 400 });
@@ -105,6 +109,7 @@ export async function PUT(
         takeProfitDrawdown: takeProfitDrawdown === undefined ? undefined : Number(takeProfitDrawdown),
         takeProfitSellPercent: takeProfitSellPercent === undefined ? undefined : Number(takeProfitSellPercent),
         ...(directionId !== undefined && { directionId: parseInt(directionId) }),
+        ...(valuationIndexCode !== undefined && { valuationIndexCode: valuationIndexCode || null }),
       },
     });
 

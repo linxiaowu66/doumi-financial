@@ -1,6 +1,6 @@
 import prisma from "@/lib/prisma";
 
-export type DataSyncKind = "NET_WORTH" | "QIEMAN" | "METADATA";
+export type DataSyncKind = "NET_WORTH" | "QIEMAN" | "METADATA" | "VALUATION";
 
 export async function startDataSyncRun(userId: number | null, kind: DataSyncKind, scope?: string) {
   return prisma.dataSyncRun.create({ data: { userId, kind, scope: scope || null } });

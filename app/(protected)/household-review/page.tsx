@@ -2,9 +2,10 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Alert, Button, Card, Col, Empty, Flex, Row, Segmented, Select, Space, Spin, Tag, Typography } from "antd";
+import { Alert, Button, Card, Col, Empty, Flex, InputNumber, Row, Segmented, Select, Space, Spin, Tag, Typography } from "antd";
 import { ReloadOutlined, RightOutlined } from "@ant-design/icons";
 import dayjs from "dayjs";
+import { STRESS_PRESETS, stressTest } from "@/lib/stress-test";
 
 const { Title, Text } = Typography;
 
@@ -19,7 +20,11 @@ type Review = {
   returns: { scopes: Scope[]; note: string };
   checks: Check[];
   counts: Record<CheckStatus, number>;
+  allocation: { rows: Array<{ assetClass: string; value: number }>; targets: Record<string, number>; liquidCash: number };
 };
+
+const CLASS_LABEL: Record<string, string> = { EQUITY: "权益", FIXED_INCOME: "固收", GOLD: "黄金", OTHER: "其他", CASH_FLOW: "现金流" };
+const yuan = (value: number) => `¥${Math.round(value).toLocaleString("zh-CN")}`;
 
 const STATUS: Record<CheckStatus, { label: string; color: string; border: string }> = {
   alert: { label: "严重", color: "red", border: "#ff4d4f" },
@@ -39,6 +44,8 @@ export default function HouseholdReviewPage() {
   const [scopeType, setScopeType] = useState<Scope["type"]>("household");
   const [scopeKey, setScopeKey] = useState<string>("household");
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [scenarioKey, setScenarioKey] = useState<string>(STRESS_PRESETS[0].key);
+  const [shocks, setShocks] = useState<Record<string, number>>(STRESS_PRESETS[0].shocks);
 
   const load = async () => {
     setLoading(true);
@@ -59,6 +66,17 @@ export default function HouseholdReviewPage() {
 
   const scopesOfType = useMemo(() => (data?.returns.scopes ?? []).filter((scope) => scope.type === scopeType), [data, scopeType]);
   const scope = scopesOfType.find((item) => item.key === scopeKey) ?? scopesOfType[0];
+
+  const stress = useMemo(() => (data?.allocation ? stressTest(data.allocation.rows, data.allocation.targets, shocks, data.allocation.liquidCash) : null), [data, shocks]);
+  const shockClasses = useMemo(() => {
+    const present = new Set((data?.allocation?.rows ?? []).filter((row) => row.value > 0).map((row) => row.assetClass));
+    return ["EQUITY", "FIXED_INCOME", "GOLD", "OTHER"].filter((key) => key === "EQUITY" || key === "FIXED_INCOME" || present.has(key));
+  }, [data]);
+  const pickScenario = (key: string) => {
+    setScenarioKey(key);
+    const preset = STRESS_PRESETS.find((item) => item.key === key);
+    if (preset) setShocks(preset.shocks);
+  };
 
   const changeType = (type: Scope["type"]) => {
     setScopeType(type);
@@ -133,6 +151,53 @@ export default function HouseholdReviewPage() {
                 })}
               </Flex>
             </Card>
+
+            {stress && (
+              <Card title="压力测试" style={{ marginBottom: 16 }}>
+                <Segmented value={scenarioKey} onChange={(value) => pickScenario(String(value))} options={[...STRESS_PRESETS.map((item) => ({ label: item.name, value: item.key })), { label: "自定义", value: "custom" }]} style={{ marginBottom: 12, maxWidth: "100%", overflowX: "auto" }} />
+                <Row gutter={[12, 12]} style={{ marginBottom: 16 }}>
+                  {shockClasses.map((key) => (
+                    <Col xs={12} sm={6} key={key}>
+                      <Text type="secondary" style={{ fontSize: 12 }}>{CLASS_LABEL[key]}涨跌</Text>
+                      <InputNumber value={shocks[key] ?? 0} min={-100} max={100} step={5} suffix="%" style={{ width: "100%" }} onChange={(value) => { setScenarioKey("custom"); setShocks((current) => ({ ...current, [key]: Number(value ?? 0) })); }} />
+                    </Col>
+                  ))}
+                </Row>
+                <Row gutter={[12, 12]}>
+                  <Col xs={24} sm={8}>
+                    <div style={{ border: "1px solid #f0f0f0", borderRadius: 10, padding: 12, height: "100%" }}>
+                      <Text type="secondary" style={{ fontSize: 12 }}>家庭总资产变化</Text>
+                      <div style={{ fontSize: 22, fontWeight: 600, color: profitColor(-stress.loss) }}>{signed(-stress.loss)}</div>
+                      <div style={{ color: "#8c8c8c", fontSize: 13 }}>{stress.lossPercent > 0 ? "-" : "+"}{Math.abs(stress.lossPercent).toFixed(2)}% · 剩 {yuan(stress.after)}</div>
+                    </div>
+                  </Col>
+                  <Col xs={24} sm={8}>
+                    <div style={{ border: "1px solid #f0f0f0", borderRadius: 10, padding: 12, height: "100%" }}>
+                      <Text type="secondary" style={{ fontSize: 12 }}>恢复目标配置需买入</Text>
+                      <div style={{ fontSize: 22, fontWeight: 600 }}>{yuan(stress.buyNeeded)}</div>
+                      <div style={{ color: "#8c8c8c", fontSize: 13 }}>低配大类的缺口合计</div>
+                    </div>
+                  </Col>
+                  <Col xs={24} sm={8}>
+                    <div style={{ border: "1px solid #f0f0f0", borderRadius: 10, padding: 12, height: "100%" }}>
+                      <Text type="secondary" style={{ fontSize: 12 }}>可动用现金</Text>
+                      <div style={{ fontSize: 22, fontWeight: 600, color: stress.liquidCash >= stress.buyNeeded ? "#389e0d" : "#d46b08" }}>{yuan(stress.liquidCash)}</div>
+                      <div style={{ color: "#8c8c8c", fontSize: 13 }}>{stress.buyNeeded <= 0 ? "无需补仓" : stress.liquidCash >= stress.buyNeeded ? "足够覆盖补仓" : `覆盖 ${Math.round(stress.liquidCash / stress.buyNeeded * 100)}%，其余需从超配大类调出`}</div>
+                    </div>
+                  </Col>
+                </Row>
+                <div style={{ marginTop: 16 }}>
+                  {stress.rows.filter((row) => row.before > 0 || row.targetPercent > 0).map((row) => (
+                    <Flex key={row.assetClass} justify="space-between" align="center" wrap gap={8} style={{ padding: "8px 0", borderBottom: "1px solid #f5f5f5" }}>
+                      <Text strong style={{ minWidth: 56 }}>{CLASS_LABEL[row.assetClass] ?? row.assetClass}</Text>
+                      <Text type="secondary" style={{ fontSize: 13 }}>占比 {row.beforePercent.toFixed(1)}% → <Text strong>{row.afterPercent.toFixed(1)}%</Text>（目标 {row.targetPercent}%）</Text>
+                      <Text style={{ fontSize: 13, color: row.gap > 1 ? "#d46b08" : "#8c8c8c" }}>{row.gap > 1 ? `需补 ${yuan(row.gap)}` : row.gap < -1 ? `超配 ${yuan(-row.gap)}` : "持平"}</Text>
+                    </Flex>
+                  ))}
+                </div>
+                <Text type="secondary" style={{ display: "block", fontSize: 12, marginTop: 12 }}>按当前家庭资产（含外部账户）各大类金额施加涨跌幅，现金流不受冲击；情景只在本页计算，不保存。实际下跌时各基金跌幅不同，结果用于评估承受能力。</Text>
+              </Card>
+            )}
 
             <Card title="多区间收益" style={{ marginBottom: 16 }}>
               <Flex wrap gap={12} align="center" style={{ marginBottom: 16 }}>

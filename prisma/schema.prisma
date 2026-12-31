@@ -96,6 +96,9 @@ model HouseholdAssetPolicy {
   reviewFrequency      String   @default("MONTHLY") @db.VarChar(20)
   rebalanceFundsJson   String?  @db.Text // 各大类指定的再平衡基金 { EQUITY: fundId, ... }
   satelliteCapPercent  Decimal  @default(8) @db.Decimal(5, 2) // 趋势/主题（卫星）仓位占家庭总资产的上限
+  valuationLowPercentile  Decimal @default(30) @db.Decimal(5, 2) // 估值百分位低于该值视为低估，常规买入加码
+  valuationHighPercentile Decimal @default(70) @db.Decimal(5, 2) // 估值百分位不低于该值视为高估，暂停常规买入
+  valuationSellPercentile Decimal @default(90) @db.Decimal(5, 2) // 估值百分位首次达到该值时建议分批减仓
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
 }
@@ -313,6 +316,7 @@ model Fund {
   purchaseLimit        Decimal? @db.Decimal(15, 2) // 单日累计申购上限（元）
   purchaseLimitAsOf    DateTime? // 申购限制资料抓取时间
   purchaseLimitSource  String? // 申购限制资料来源
+  valuationIndexCode   String?   @db.VarChar(40) // 关联的估值指数代码（来自估值数据源）
 
   createdAt           DateTime                  @default(now())
   updatedAt           DateTime                  @updatedAt
@@ -585,6 +589,26 @@ model FundDailyProfit {
   @@unique([fundId, date])
   @@index([fundId])
   @@index([date])
+}
+
+// 指数估值日数据（公开数据源，不区分用户）
+model IndexValuation {
+  id           Int      @id @default(autoincrement())
+  provider     String   @db.VarChar(20) // DANJUAN
+  indexCode    String   @db.VarChar(40)
+  name         String   @db.VarChar(60)
+  date         String   @db.VarChar(10) // 估值日期 YYYY-MM-DD
+  metric       String   @db.VarChar(4) // 数据源推荐参考的指标：PE、PB
+  pe           Decimal? @db.Decimal(12, 4)
+  pb           Decimal? @db.Decimal(12, 4)
+  pePercentile Decimal? @db.Decimal(7, 4) // 0-100
+  pbPercentile Decimal? @db.Decimal(7, 4) // 0-100
+  providerTier String?  @db.VarChar(10) // 数据源自己的估值标签：low、mid、high
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([provider, indexCode, date])
+  @@index([indexCode, date])
 }
 
 // 系统设置（用于存储费率等）

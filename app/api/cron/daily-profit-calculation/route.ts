@@ -8,6 +8,7 @@ import { isWorkday } from "@/lib/workday";
 import { detectYesterdayFundDividends } from "@/lib/fund-dividend";
 import { buildFundSignalResult } from "@/lib/fund-signal-engine";
 import { syncFundMetadata } from "@/lib/sync-fund-metadata";
+import { syncIndexValuations } from "@/lib/sync-index-valuation";
 import dayjs from "dayjs";
 import { finishDataSyncRun, startDataSyncRun } from "@/lib/data-sync";
 import { syncFundNavHistory } from "@/lib/fund-nav-history";
@@ -133,6 +134,7 @@ export async function POST(request: Request) {
       netWorthUpdate: { success: 0, failed: 0, errors: [] as string[] },
       navHistory: { success: 0, rows: 0, errors: [] as string[] },
       metadataUpdate: { success: 0, errors: [] as string[] },
+      valuationUpdate: { success: 0, asOfDate: null as string | null, errors: [] as string[] },
       signalSnapshots: { saved: 0, errors: [] as string[] },
       dailyProfit: { success: 0, failed: 0, errors: [] as string[] },
     };
@@ -215,6 +217,14 @@ export async function POST(request: Request) {
       results.navHistory = { success: sync.success, rows: sync.rows, errors: sync.errors };
     } catch (error) {
       results.navHistory.errors.push(error instanceof Error ? error.message : "复权净值同步失败");
+    }
+
+    // 同步指数估值（公开数据，不区分用户），必须在生成信号之前
+    try {
+      const valuation = await syncIndexValuations(null, "cron");
+      results.valuationUpdate = { success: valuation.count, asOfDate: valuation.asOfDate, errors: [] };
+    } catch (error) {
+      results.valuationUpdate = { success: 0, asOfDate: null, errors: [error instanceof Error ? error.message : "指数估值同步失败"] };
     }
 
     // 保存当日 T-1 研究信号快照，供后续信号复盘和历史回测使用。

@@ -150,6 +150,7 @@ export async function GET() {
       checks,
       counts,
       householdTotal: household.combinedValue,
+      allocation: { rows: household.rows.map((row) => ({ assetClass: row.assetClass, value: row.value })), targets, liquidCash: household.liquidCashValue },
     });
   } catch (error) {
     console.error("生成家庭体检失败:", error);

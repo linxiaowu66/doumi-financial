@@ -658,6 +658,7 @@ export default function DirectionDetailPage({
         takeProfitTrigger: fund.takeProfitTrigger ?? 8,
         takeProfitDrawdown: fund.takeProfitDrawdown ?? 3,
         takeProfitSellPercent: fund.takeProfitSellPercent ?? 50,
+        valuationIndexCode: fund.valuationIndexCode ?? null,
       });
     } else {
       setEditingFund(null);

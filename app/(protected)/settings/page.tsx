@@ -21,6 +21,7 @@ import {
 } from "antd";
 import type { Dayjs } from "dayjs";
 import dayjs from "dayjs";
+import { VALUATION_PROVIDERS } from "@/lib/index-valuation";
 import {
   CalendarOutlined,
   InfoCircleOutlined,
@@ -73,6 +74,7 @@ export default function SettingsPage() {
     ai_gemini_key: "",
     ai_gemini_base_url: "https://generativelanguage.googleapis.com",
     ai_gemini_model: "gemini-2.0-flash",
+    valuation_provider: "DANJUAN",
   });
 
   // 加载节假日配置
@@ -491,6 +493,22 @@ export default function SettingsPage() {
                   </Row>
                 ))}
                 <Text type="secondary">分析时由浏览器直接请求厂商接口，Key 会发送到浏览器。</Text>
+              </Form>
+            </Card>
+
+            <Card
+              title="指数估值数据源"
+              extra={<Button type="primary" onClick={handleSaveSettings}>保存</Button>}
+              style={{ marginBottom: 16 }}
+            >
+              <Form layout="vertical">
+                <Form.Item label="数据源" extra="用于估值驱动的买卖节奏。切换数据源后需要在策略中枢重新同步估值，并检查基金关联的指数。">
+                  <Select
+                    value={systemSettings.valuation_provider}
+                    onChange={(value) => setSystemSettings((p) => ({ ...p, valuation_provider: value }))}
+                    options={VALUATION_PROVIDERS}
+                  />
+                </Form.Item>
               </Form>
             </Card>
 

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { Decimal } from "@prisma/client/runtime/library";
 import { getAuthenticatedUserId } from "@/lib/auth-scope";
+import { transactionCashFlows, xirr, type CashFlow } from "@/lib/xirr";
 
 // GET - 获取投资方向汇总统计
 export async function GET(
@@ -46,6 +47,7 @@ export async function GET(
     let totalSellProfit = new Decimal(0); // 累计卖出收益
     let totalDividendCash = new Decimal(0); // 累计现金分红
     let totalDividendReinvest = new Decimal(0); // 累计分红再投资
+    const directionFlows: CashFlow[] = []; // 方向内所有基金的现金流，用于 XIRR 年化
 
     // 遍历每只基金计算统计
     for (const fund of direction.funds) {
@@ -110,11 +112,13 @@ export async function GET(
       totalDividendReinvest = totalDividendReinvest.plus(fundDividendReinvest);
 
       // 计算当前市值（使用最新净值）
+      let fundValue = 0;
       if (fund.latestNetWorth && fundShares.greaterThan(0)) {
         const currentPrice = new Decimal(fund.latestNetWorth.toString());
-        const fundValue = fundShares.times(currentPrice);
-        totalCurrentValue = totalCurrentValue.plus(fundValue);
+        totalCurrentValue = totalCurrentValue.plus(fundShares.times(currentPrice));
+        fundValue = Number(fundShares.times(currentPrice).toString());
       }
+      directionFlows.push(...transactionCashFlows(fund.transactions, fundValue, fund.netWorthDate || new Date()));
     }
 
     // 处理精度问题：确保接近0的值都设为0
@@ -156,44 +160,10 @@ export async function GET(
       totalCost: normalizeZero(totalCost), // 持仓总成本
       holdingProfit: normalizeZero(holdingProfit), // 持仓收益
       yesterdayProfit: latestDailyProfit?.dailyProfit.toFixed(2) ?? "0.00",
-      // 计算年化收益（CAGR），基于累计收益率和最早一次买入时间
-      annualYield: ((): string => {
-        try {
-          const rate = totalProfitRate; // Decimal
-          const factor = 1 + parseFloat(rate.toString()) / 100;
-          // 找到最早的 BUY 交易时间
-          let earliestBuy: Date | null = null;
-          for (const fund of direction.funds) {
-            if (!fund.transactions || fund.transactions.length === 0) continue;
-            const buys = fund.transactions.filter((t: any) => t.type === "BUY");
-            if (buys.length === 0) continue;
-            const first = buys.sort(
-              (a: any, b: any) =>
-                new Date(a.date).getTime() - new Date(b.date).getTime(),
-            )[0];
-            const d = new Date(first.date);
-            if (!earliestBuy || d < earliestBuy) earliestBuy = d;
-          }
-          const fallback = direction.expectedAmount ? null : null;
-          const startDate = earliestBuy
-            ? earliestBuy
-            : direction.createdAt
-              ? new Date((direction as any).createdAt)
-              : null;
-          const now = new Date();
-          const years = startDate
-            ? Math.max(
-                (now.getTime() - startDate.getTime()) /
-                  (1000 * 60 * 60 * 24 * 365),
-                1 / 12,
-              )
-            : 1 / 12;
-          if (factor <= 0) return "0.00";
-          const annualized = (Math.pow(factor, 1 / years) - 1) * 100;
-          return annualized.toFixed(2);
-        } catch (err) {
-          return "0.00";
-        }
+      // 资金加权年化（XIRR）：按每笔买入、卖出、现金分红的日期和当前市值计算；资金平均投入不足 90 天不年化
+      annualYield: ((): string | null => {
+        const rate = xirr(directionFlows);
+        return rate === null ? null : rate.toFixed(2);
       })(),
       totalSellProfit: normalizeZero(totalSellProfit), // 累计卖出收益
       totalDividendCash: normalizeZero(totalDividendCash), // 累计现金分红
