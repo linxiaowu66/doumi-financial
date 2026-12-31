@@ -84,7 +84,8 @@ export default function SettingsPage() {
       const map = new Map<string, Holiday>();
       if (Array.isArray(data)) {
         data.forEach((h: any) => {
-          const dateStr = dayjs(h.date).format("YYYY-MM-DD");
+          // 接口返回北京时间日期 day，避免浏览器时区不同导致错位
+          const dateStr = h.day ?? dayjs(h.date).format("YYYY-MM-DD");
           map.set(dateStr, { ...h, date: dateStr });
         });
       }
@@ -133,28 +134,27 @@ export default function SettingsPage() {
   }, [currentYear]);
 
   // 处理日期点击
-  const onSelect = async (date: Dayjs) => {
+  const onSelect = async (date: Dayjs, info?: { source: string }) => {
+    // 切换月份/年份时 Calendar 也会触发 onSelect，只有真正点击日期才修改配置
+    if (info && info.source !== "date") return;
     const dateStr = date.format("YYYY-MM-DD");
     const currentConfig = holidays.get(dateStr);
     // 判断是否为周末（周六=6, 周日=0）
     const isWeekend = date.day() === 0 || date.day() === 6;
 
-    let nextType: "HOLIDAY" | "WORKDAY" | null = null;
+    let nextType: "HOLIDAY" | null = null;
     let method = "POST";
 
     if (currentConfig) {
       // 如果当前已有配置，点击则是取消配置（恢复默认）
-      nextType = null;
       method = "DELETE";
+    } else if (isWeekend) {
+      // 交易所周末不开市，调休上班日也不开市，周末无需设置
+      message.info("周末本来就不是交易日；调休上班日交易所也不开市，无需设置");
+      return;
     } else {
-      // 如果当前无配置（默认状态），点击则是切换到相反状态
-      if (isWeekend) {
-        // 周末默认休息 -> 设置为调休工作日
-        nextType = "WORKDAY";
-      } else {
-        // 工作日默认上班 -> 设置为节假日
-        nextType = "HOLIDAY";
-      }
+      // 工作日默认开市 -> 设置为休市日
+      nextType = "HOLIDAY";
     }
 
     try {
@@ -165,13 +165,11 @@ export default function SettingsPage() {
           body: JSON.stringify({
             date: dateStr,
             type: nextType,
-            remark: nextType === "HOLIDAY" ? "节假日" : "调休",
+            remark: "节假日",
           }),
         });
         if (res.ok) {
-          message.success(
-            `已设置为${nextType === "HOLIDAY" ? "节假日" : "工作日"}`,
-          );
+          message.success("已设置为休市日");
           loadHolidays(date.year());
         } else {
           message.error("设置失败");
@@ -335,7 +333,7 @@ export default function SettingsPage() {
               extra={
                 <Space>
                   <InfoCircleOutlined style={{ color: "#1890ff" }} />
-                  <Text type="secondary">点击日期切换状态</Text>
+                  <Text type="secondary">点击工作日标记休市</Text>
                 </Space>
               }
             >
@@ -346,10 +344,9 @@ export default function SettingsPage() {
                   justifyContent: "center",
                 }}
               >
-                <Space size="middle">
-                  <Badge color="red" text="节假日" />
-                  <Badge color="blue" text="调休" />
-                  <Badge status="default" text="默认" />
+                <Space size="middle" wrap>
+                  <Badge color="red" text="休市（法定节假日的工作日）" />
+                  <Badge status="default" text="周末默认休市，调休上班日交易所也不开市" />
                 </Space>
               </div>
 

@@ -1,130 +1,74 @@
-import { addDays, isWeekend, format } from 'date-fns';
+import { addDays } from 'date-fns';
 import prisma from '@/lib/prisma';
 
 /**
- * 异步获取下一个工作日
- * 考虑数据库中的节假日/调休配置
- * @param date 当前日期
+ * 交易日历：基金确认、每日盈亏都以交易所交易日为准。
+ * - 周末一律不是交易日（周末调休上班日交易所也不开市）
+ * - 工作日被标记为 HOLIDAY 时不是交易日
+ * 节假日按北京时间日期保存（当天 00:00 +08:00），与服务器时区无关。
+ */
+
+/** 某个时刻对应的北京时间日期 YYYY-MM-DD。 */
+export function beijingDay(date: Date): string {
+  return new Date(date.getTime() + 8 * 3600000).toISOString().slice(0, 10);
+}
+
+/** 节假日表中某个北京日期对应的存储值。 */
+export function holidayKey(day: string): Date {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new Error(`日期格式无效：${day}`);
+  return new Date(`${day}T00:00:00+08:00`);
+}
+
+export function isWeekendDay(day: string): boolean {
+  const weekday = new Date(`${day}T00:00:00Z`).getUTCDay();
+  return weekday === 0 || weekday === 6;
+}
+
+export function isTradingDay(day: string, holidayTypes: Map<string, string>): boolean {
+  if (isWeekendDay(day)) return false;
+  return holidayTypes.get(day) !== 'HOLIDAY';
+}
+
+async function loadHolidayTypes(from: Date, to: Date): Promise<Map<string, string>> {
+  const holidays = await prisma.holiday.findMany({
+    where: { date: { gte: holidayKey(beijingDay(from)), lte: holidayKey(beijingDay(to)) } },
+  });
+  return new Map(holidays.map((holiday) => [beijingDay(holiday.date), holiday.type]));
+}
+
+/**
+ * 下一个交易日（不含当天）
  */
 export async function getNextWorkday(date: Date): Promise<Date> {
-  // 从明天开始查找
+  const holidayTypes = await loadHolidayTypes(date, addDays(date, 30));
   let currentDate = new Date(date);
-  
-  // 预加载接下来一段时间的节假日配置（例如30天）
-  // 注意：applyDate本身不算第一天，确认日是 T+N
-  // 因为这是计算 *下一个* 工作日，所以从 date 开始查 30 天是合理的
-  const queryStart = date;
-  const queryEnd = addDays(date, 30);
-
-  const holidays = await prisma.holiday.findMany({
-    where: {
-      date: {
-        gte: queryStart,
-        lte: queryEnd,
-      },
-    },
-  });
-
-  // 转换为 Map 方便快速查找 (yyyy-MM-dd -> type)
-  const holidayMap = new Map<string, string>();
-  holidays.forEach(h => {
-    holidayMap.set(format(h.date, 'yyyy-MM-dd'), h.type);
-  });
-
-  // 尝试查找最近的30天
   for (let i = 0; i < 30; i++) {
     currentDate = addDays(currentDate, 1);
-    const dateStr = format(currentDate, 'yyyy-MM-dd');
-    const configType = holidayMap.get(dateStr);
-    
-    // 判断是否为工作日
-    let isWork = false;
-
-    if (configType === 'WORKDAY') {
-      isWork = true;
-    } else if (configType === 'HOLIDAY') {
-      isWork = false;
-    } else {
-      isWork = !isWeekend(currentDate);
-    }
-
-    if (isWork) {
-      return currentDate;
-    }
+    if (isTradingDay(beijingDay(currentDate), holidayTypes)) return currentDate;
   }
-  
   return currentDate;
 }
 
 /**
- * 异步判断某天是否为工作日
+ * 某天是否为交易日
  */
 export async function isWorkday(date: Date): Promise<boolean> {
-  const dateStr = format(date, 'yyyy-MM-dd');
-  const holiday = await prisma.holiday.findUnique({
-    where: { date: new Date(dateStr) },
-  });
-
-  if (holiday) {
-    return holiday.type === 'WORKDAY';
-  }
-
-  return !isWeekend(date);
+  const day = beijingDay(date);
+  if (isWeekendDay(day)) return false;
+  const holiday = await prisma.holiday.findUnique({ where: { date: holidayKey(day) } });
+  return holiday?.type !== 'HOLIDAY';
 }
 
 /**
- * 异步计算确认日期
- * 考虑数据库中的节假日/调休配置
- * @param applyDate 申请日期
- * @param days 需要的工作日天数
+ * 计算确认日期：申请日之后第 days 个交易日（T+N）
  */
 export async function calculateConfirmDate(applyDate: Date, days: number): Promise<Date> {
+  const holidayTypes = await loadHolidayTypes(applyDate, addDays(applyDate, 60));
   let currentDate = new Date(applyDate);
   let remainingDays = days;
-
-  // 预加载接下来一段时间的节假日配置（例如60天）
-  // 注意：applyDate本身不算第一天，确认日是 T+N
-  const queryStart = applyDate;
-  const queryEnd = addDays(applyDate, 60);
-
-  const holidays = await prisma.holiday.findMany({
-    where: {
-      date: {
-        gte: queryStart,
-        lte: queryEnd,
-      },
-    },
-  });
-
-  // 转换为 Map 方便快速查找 (yyyy-MM-dd -> type)
-  const holidayMap = new Map<string, string>();
-  holidays.forEach(h => {
-    holidayMap.set(format(h.date, 'yyyy-MM-dd'), h.type);
-  });
-
   while (remainingDays > 0) {
     currentDate = addDays(currentDate, 1);
-    const dateStr = format(currentDate, 'yyyy-MM-dd');
-    const configType = holidayMap.get(dateStr);
-    
-    // 判断是否为工作日
-    let isWork = false;
-
-    if (configType === 'WORKDAY') {
-      // 明确标记为工作日（调休）
-      isWork = true;
-    } else if (configType === 'HOLIDAY') {
-      // 明确标记为节假日
-      isWork = false;
-    } else {
-      // 默认情况：周一至周五为工作日
-      isWork = !isWeekend(currentDate);
-    }
-
-    if (isWork) {
-      remainingDays--;
-    }
+    if (isTradingDay(beijingDay(currentDate), holidayTypes)) remainingDays--;
   }
-
   return currentDate;
 }

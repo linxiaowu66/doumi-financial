@@ -1,72 +1,48 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
-import { startOfYear, endOfYear, format } from 'date-fns';
+import { getAuthenticatedUserId } from '@/lib/auth-scope';
+import { beijingDay, holidayKey, isWeekendDay } from '@/lib/workday';
 
-// GET - 获取指定年份的节假日/调休配置
+const dayParam = (value: unknown) => {
+  const day = String(value ?? '').slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : null;
+};
+
+// GET - 获取指定年份的节假日配置（日期按北京时间）
 export async function GET(request: Request) {
+  const userId = await getAuthenticatedUserId();
+  if (!userId) return NextResponse.json({ error: '未登录' }, { status: 401 });
   try {
     const { searchParams } = new URL(request.url);
-    const yearStr = searchParams.get('year');
-
-    let where = {};
-    if (yearStr) {
-      const year = parseInt(yearStr);
-      const start = new Date(year, 0, 1);
-      const end = new Date(year, 11, 31, 23, 59, 59);
-      where = {
-        date: {
-          gte: start,
-          lte: end,
-        },
-      };
-    }
-
-    const holidays = await prisma.holiday.findMany({
-      where,
-      orderBy: { date: 'asc' },
-    });
-
-    return NextResponse.json(holidays);
+    const year = Number(searchParams.get('year'));
+    const where = Number.isInteger(year) && year > 1900
+      ? { date: { gte: holidayKey(`${year}-01-01`), lte: holidayKey(`${year}-12-31`) } }
+      : {};
+    const holidays = await prisma.holiday.findMany({ where, orderBy: { date: 'asc' } });
+    return NextResponse.json(holidays.map((holiday) => ({ ...holiday, day: beijingDay(holiday.date) })));
   } catch (error) {
     console.error('获取节假日配置失败:', error);
     return NextResponse.json({ error: '获取节假日配置失败' }, { status: 500 });
   }
 }
 
-// POST - 新增或更新节假日配置
+// POST - 把一个工作日标记为休市日
 export async function POST(request: Request) {
+  const userId = await getAuthenticatedUserId();
+  if (!userId) return NextResponse.json({ error: '未登录' }, { status: 401 });
   try {
     const body = await request.json();
-    const { date, type, remark } = body;
-
-    if (!date || !type) {
-      return NextResponse.json(
-        { error: '日期和类型不能为空' },
-        { status: 400 }
-      );
-    }
-
-    const dateObj = new Date(date);
-    // 只保留日期部分，忽略时间
-    dateObj.setHours(0, 0, 0, 0);
-
-    // 使用 upsert，如果是同一天则更新类型
+    const day = dayParam(body.date);
+    if (!day) return NextResponse.json({ error: '日期格式无效' }, { status: 400 });
+    if (body.type !== 'HOLIDAY') return NextResponse.json({ error: '只支持把工作日标记为休市日；周末调休上班日交易所不开市，无需设置' }, { status: 400 });
+    if (isWeekendDay(day)) return NextResponse.json({ error: '周末本来就不是交易日，无需设置' }, { status: 400 });
+    const remark = typeof body.remark === 'string' ? body.remark.slice(0, 100) : null;
     const holiday = await prisma.holiday.upsert({
-      where: {
-        date: dateObj,
-      },
-      update: {
-        type,
-        remark,
-      },
-      create: {
-        date: dateObj,
-        type,
-        remark,
-      },
+      where: { date: holidayKey(day) },
+      update: { type: 'HOLIDAY', remark },
+      create: { date: holidayKey(day), type: 'HOLIDAY', remark },
     });
-
-    return NextResponse.json(holiday);
+    return NextResponse.json({ ...holiday, day });
   } catch (error) {
     console.error('保存节假日配置失败:', error);
     return NextResponse.json({ error: '保存节假日配置失败' }, { status: 500 });
@@ -75,30 +51,10 @@ export async function POST(request: Request) {
 
 // DELETE - 删除节假日配置（恢复为默认）
 export async function DELETE(request: Request) {
-  try {
-    const { searchParams } = new URL(request.url);
-    const dateStr = searchParams.get('date');
-
-    if (!dateStr) {
-      return NextResponse.json({ error: '日期不能为空' }, { status: 400 });
-    }
-
-    const dateObj = new Date(dateStr);
-    dateObj.setHours(0, 0, 0, 0);
-
-    await prisma.holiday.delete({
-      where: {
-        date: dateObj,
-      },
-    });
-
-    return NextResponse.json({ success: true });
-  } catch (error) {
-    // 如果记录不存在，delete 会抛错，但这不算错误，直接返回成功即可
-    if ((error as any).code === 'P2025') {
-       return NextResponse.json({ success: true });
-    }
-    console.error('删除节假日配置失败:', error);
-    return NextResponse.json({ error: '删除节假日配置失败' }, { status: 500 });
-  }
+  const userId = await getAuthenticatedUserId();
+  if (!userId) return NextResponse.json({ error: '未登录' }, { status: 401 });
+  const day = dayParam(new URL(request.url).searchParams.get('date'));
+  if (!day) return NextResponse.json({ error: '日期不能为空' }, { status: 400 });
+  await prisma.holiday.deleteMany({ where: { date: holidayKey(day) } });
+  return NextResponse.json({ success: true });
 }
