@@ -129,3 +129,21 @@ export function categoryHealth(rows: Array<{ category: string; marketValue: numb
     .filter((row) => row.marketValue > 1 || (row.targetPercent ?? 0) > 0)
     .sort((a, b) => (b.targetPercent ?? -1) - (a.targetPercent ?? -1) || b.marketValue - a.marketValue);
 }
+
+
+/**
+ * Modified Dietz 资金加权收益率：收益 ÷ (期初市值 + 按剩余天数加权的净流入)。
+ * flows 中 amount 为正表示投入（买入），为负表示取出（卖出到账、现金分红）。
+ */
+export function modifiedDietz(input: { startValue: number; endValue: number; flows: Array<{ date: string; amount: number }>; startDate: string; endDate: string }): { profit: number; rate: number | null } {
+  const day = (value: string) => new Date(`${value}T00:00:00Z`).getTime();
+  const totalDays = Math.max(1, (day(input.endDate) - day(input.startDate)) / 86400000);
+  const netFlow = input.flows.reduce((sum, flow) => sum + flow.amount, 0);
+  const weighted = input.flows.reduce((sum, flow) => {
+    const remaining = Math.min(totalDays, Math.max(0, (day(input.endDate) - day(flow.date)) / 86400000));
+    return sum + flow.amount * remaining / totalDays;
+  }, 0);
+  const profit = input.endValue - input.startValue - netFlow;
+  const capital = input.startValue + weighted;
+  return { profit, rate: capital > 0 ? profit / capital * 100 : null };
+}

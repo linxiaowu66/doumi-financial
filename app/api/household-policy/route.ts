@@ -31,6 +31,7 @@ export async function GET() {
     rebalanceBandPercent: 5,
     targetAllocation: DEFAULT_ALLOCATION,
     rebalanceFunds: parseRebalanceFunds(null),
+    satelliteCapPercent: 8,
     reviewFrequency: "MONTHLY",
   });
 }
@@ -43,6 +44,7 @@ export async function PUT(request: Request) {
     const annualReturnTarget = numberValue(body.annualReturnTarget, 5);
     const emergencyCashAmount = numberValue(body.emergencyCashAmount);
     const rebalanceBandPercent = numberValue(body.rebalanceBandPercent, 5);
+    const satelliteCapPercent = numberValue(body.satelliteCapPercent, 8);
     const targetAllocation = parseAllocation(body.targetAllocation);
     const rebalanceFunds = parseRebalanceFunds(JSON.stringify(body.rebalanceFunds ?? {}));
     const fundIds = Object.values(rebalanceFunds).filter((id): id is number => id !== null);
@@ -51,13 +53,13 @@ export async function PUT(request: Request) {
       if (owned !== new Set(fundIds).size) return NextResponse.json({ error: "再平衡基金必须是当前账户下的基金" }, { status: 400 });
     }
     const rebalanceFundsJson = JSON.stringify(rebalanceFunds);
-    if (annualReturnTarget < 0 || annualReturnTarget > 100 || emergencyCashAmount < 0 || rebalanceBandPercent < 0 || rebalanceBandPercent > 50) {
+    if (annualReturnTarget < 0 || annualReturnTarget > 100 || emergencyCashAmount < 0 || rebalanceBandPercent < 0 || rebalanceBandPercent > 50 || satelliteCapPercent < 0 || satelliteCapPercent > 100) {
       return NextResponse.json({ error: "家庭资产政策参数超出范围" }, { status: 400 });
     }
     const policy = await prisma.householdAssetPolicy.upsert({
       where: { userId },
-      update: { annualReturnTarget, emergencyCashAmount, rebalanceBandPercent, targetAllocationJson: JSON.stringify(targetAllocation), rebalanceFundsJson, reviewFrequency: "MONTHLY" },
-      create: { userId, annualReturnTarget, emergencyCashAmount, rebalanceBandPercent, targetAllocationJson: JSON.stringify(targetAllocation), rebalanceFundsJson, reviewFrequency: "MONTHLY" },
+      update: { annualReturnTarget, emergencyCashAmount, rebalanceBandPercent, satelliteCapPercent, targetAllocationJson: JSON.stringify(targetAllocation), rebalanceFundsJson, reviewFrequency: "MONTHLY" },
+      create: { userId, annualReturnTarget, emergencyCashAmount, rebalanceBandPercent, satelliteCapPercent, targetAllocationJson: JSON.stringify(targetAllocation), rebalanceFundsJson, reviewFrequency: "MONTHLY" },
     });
     return NextResponse.json({ ...policy, targetAllocation, rebalanceFunds });
   } catch (error) {

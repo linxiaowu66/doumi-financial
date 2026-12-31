@@ -5,6 +5,7 @@ export interface InvestmentPlanInput {
     combinedValue: number;
     unclassifiedExternalValue: number;
     accountsNeedingReview: Array<{ name: string; value: number; reason: string }>;
+    satellite?: { value: number; percent: number; capPercent: number; overCap: boolean };
   };
   rebalance: {
     cashReserveGap: number;
@@ -66,6 +67,8 @@ export function buildInvestmentPlan(input: InvestmentPlanInput, generatedAt = ne
   if (cashBlocked) guardrails.push(`现金安全垫还缺 ¥${input.rebalance.cashReserveGap.toLocaleString()}，暂停新增买入`);
   const emergencyUnset = input.rebalance.emergencyCashAmount !== undefined && input.rebalance.emergencyCashAmount <= 0;
   if (emergencyUnset) guardrails.push("现金安全垫未设置，家庭再平衡买入暂停；请在策略中枢按 6-12 个月家庭支出填写");
+  const satellite = input.household.satellite;
+  if (satellite?.overCap) guardrails.push(`趋势/主题（卫星）仓位 ${satellite.percent.toFixed(1)}% 超过上限 ${satellite.capPercent}%，暂停趋势基金买入`);
   if (classificationBlocked) guardrails.push(`有 ¥${input.household.unclassifiedExternalValue.toLocaleString()} 外部资产未完成底层分类`);
   const hasStaleSignals = input.signals.some((item) => item.action !== "NONE" && (!item.dataFresh || item.dataPoints < 20));
   if (hasStaleSignals) guardrails.push("部分信号数据不足或过旧，执行前先更新净值");

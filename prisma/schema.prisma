@@ -95,6 +95,7 @@ model HouseholdAssetPolicy {
   targetAllocationJson String   @db.Text
   reviewFrequency      String   @default("MONTHLY") @db.VarChar(20)
   rebalanceFundsJson   String?  @db.Text // 各大类指定的再平衡基金 { EQUITY: fundId, ... }
+  satelliteCapPercent  Decimal  @default(8) @db.Decimal(5, 2) // 趋势/主题（卫星）仓位占家庭总资产的上限
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
 }

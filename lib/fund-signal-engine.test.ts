@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { parsePurchaseRestriction } from "./fund-metadata";
-import { buildFundSignalResult, calculateCategoryBuyGap, decideTrendExit, isPurchaseBlocked, planHouseholdRebalance, shouldSellOnTrendBreak, type RebalanceFundState } from "./fund-signal-engine";
+import { applySatelliteCap, buildFundSignalResult, calculateCategoryBuyGap, decideTrendExit, isPurchaseBlocked, planHouseholdRebalance, shouldSellOnTrendBreak, stopLossRun, type RebalanceFundState } from "./fund-signal-engine";
 import prisma from "./prisma";
 
 test("已达到分类投入上限时，市值下跌不产生买入缺口", () => {
@@ -47,7 +47,7 @@ test("每日重算识别执行与在途申购，只在新触发或分批间隔�
         date: new Date(Date.UTC(2026, 11, 3 - prices.length + i)).toISOString().slice(0, 10), netWorth,
       })),
       metadataFetchedAt: today, purchaseStatus: "LIMITED", purchaseLimit: 2000, purchaseLimitAsOf: today,
-      pendingTransactions: waiting ? [{ id: 1 }] : [], signalExecutions: executedDate ? [{ executedDate, action: "BUY" }] : [],
+      pendingTransactions: waiting ? [{ id: 1 }] : [], signalExecutions: executedDate ? [{ executedDate, action: "BUY", status: "EXECUTED", signalDate: executedDate.toISOString().slice(0, 10) }] : [],
     };
   }
   const cases = [
@@ -80,16 +80,25 @@ test("每日重算识别执行与在途申购，只在新触发或分批间隔�
   assert.ok(signals.every(s => s.holdingCost === 0));
 });
 
-test("趋势退出不论盈亏：止损优先，同一轮破坏只卖一次", () => {
-  const base = { holdingCost: 10000, confirmedTrendBreak: true, soldThisBreak: false, below20: true, daysSinceLastSell: Infinity };
+test("趋势退出不论盈亏：止损只在刚跌破时提醒，同一轮已卖出或已跳过不再提醒", () => {
+  const base = { holdingCost: 10000, confirmedTrendBreak: true, handledThisBreak: false, below20: true, stopLossFresh: true, handledThisStop: false };
   assert.deepEqual(decideTrendExit({ ...base, marketValue: 8000 }), { signal: "止损减仓", sellRatio: 0.5 });
   assert.deepEqual(decideTrendExit({ ...base, marketValue: 9000 }), { signal: "趋势止损", sellRatio: 0.5 });
   assert.deepEqual(decideTrendExit({ ...base, marketValue: 11000 }), { signal: "盈利减仓", sellRatio: 0.25 });
-  assert.equal(decideTrendExit({ ...base, marketValue: 9000, soldThisBreak: true }), null);
+  assert.equal(decideTrendExit({ ...base, marketValue: 9000, handledThisBreak: true }), null);
   assert.equal(decideTrendExit({ ...base, marketValue: 9000, confirmedTrendBreak: false }), null);
-  // 止损 14 天内不重复；高于 20 日均线时不止损
-  assert.equal(decideTrendExit({ ...base, marketValue: 8000, daysSinceLastSell: 5, soldThisBreak: true }), null);
+  // 早已跌破（不再新鲜）或本轮已处理：不追溯止损
+  assert.equal(decideTrendExit({ ...base, marketValue: 6600, stopLossFresh: false, confirmedTrendBreak: false }), null);
+  // 早已跌破止损线时，新一轮趋势破坏也不追溯卖出
+  assert.equal(decideTrendExit({ ...base, marketValue: 6600, stopLossFresh: false }), null);
+  assert.equal(decideTrendExit({ ...base, marketValue: 8000, handledThisStop: true, handledThisBreak: true }), null);
   assert.equal(decideTrendExit({ ...base, marketValue: 8000, below20: false, confirmedTrendBreak: false }), null);
+});
+
+test("止损线跌破轮次：从最近一次跌破开始计数", () => {
+  const points = [100, 90, 80, 90, 84, 83, 82].map((value, i) => ({ date: `2026-01-0${i + 1}`, value }));
+  assert.deepEqual(stopLossRun(points, 85), { start: "2026-01-05", points: 3 });
+  assert.equal(stopLossRun(points.slice(0, 4), 85), null);
 });
 
 test("家庭再平衡：低配买入不动用安全垫，高配卖出，30 天内不重复", () => {
@@ -124,4 +133,31 @@ test("家庭再平衡：低配买入不动用安全垫，高配卖出，30 天�
 
   const recent = planHouseholdRebalance({ ...input, funds: new Map([[1, fund(1, { daysSinceSell: 10 })], [2, fund(2, { daysSinceBuy: 10 })], [3, fund(3, { purchaseBlocked: true })]]) });
   assert.ok(recent.every((order) => order.action === "NONE"));
+});
+
+test("再平衡滞后区间：进入允许带后继续补，直到离目标 2 个百分点以内", () => {
+  const fund: RebalanceFundState = { fundId: 2, marketValue: 50000, dataOk: true, hasOtherAction: false, purchaseBlocked: false, dailyLimit: null, waitingBuy: false, daysSinceBuy: Infinity, daysSinceSell: Infinity };
+  const base = { targetAllocation: { EQUITY: 45, FIXED_INCOME: 35, GOLD: 10, CASH_FLOW: 10, OTHER: 0 }, bandPercent: 5, emergencyCashAmount: 50000, rebalanceFunds: { FIXED_INCOME: 2 }, funds: new Map([[2, fund]]) };
+  // 固收 32%：在允许带内，但离目标 3 个百分点
+  const rows = [{ assetClass: "EQUITY", value: 450 }, { assetClass: "FIXED_INCOME", value: 320 }, { assetClass: "GOLD", value: 100 }, { assetClass: "CASH_FLOW", value: 130 }].map((row) => ({ ...row, value: row.value * 1000 }));
+  assert.equal(planHouseholdRebalance({ ...base, rows }).length, 0);
+  const continuing = planHouseholdRebalance({ ...base, rows, activeRebalance: new Map([[2, "BUY"]]) });
+  assert.equal(continuing[0]?.action, "BUY");
+  assert.match(continuing[0]?.reason || "", /再平衡进行中/);
+  // 离目标 1 个百分点：停止
+  const near = rows.map((row) => row.assetClass === "FIXED_INCOME" ? { ...row, value: 340000 } : row.assetClass === "CASH_FLOW" ? { ...row, value: 110000 } : row);
+  assert.equal(planHouseholdRebalance({ ...base, rows: near, activeRebalance: new Map([[2, "BUY"]]) }).length, 0);
+});
+
+test("卫星仓位上限：超限暂停趋势买入，未超限时削减到剩余额度", () => {
+  const signal = (fundId: number, marketValue: number, action: "BUY" | "NONE", actionAmount = 0) => ({ fundId, strategyType: "TREND", marketValue, action, actionAmount, signal: action === "BUY" ? "分批买入" : "持有", signalRank: 1, score: 50, reason: "趋势确认" }) as unknown as Parameters<typeof applySatelliteCap>[0][number];
+  const over = [signal(1, 90000, "NONE"), signal(2, 0, "BUY", 2000)];
+  const result = applySatelliteCap(over, 1000000, 8);
+  assert.equal(result.overCap, true);
+  assert.equal(over[1].action, "NONE");
+  assert.equal(over[1].signal, "卫星超上限");
+  const near = [signal(1, 78500, "NONE"), signal(2, 0, "BUY", 2000)];
+  applySatelliteCap(near, 1000000, 8);
+  assert.equal(near[1].action, "BUY");
+  assert.equal(near[1].actionAmount, 1500);
 });

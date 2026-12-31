@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { categoryHealth, flowProfit, holdingsRisk, type HealthTransaction } from "./portfolio-health";
+import { categoryHealth, flowProfit, holdingsRisk, modifiedDietz, type HealthTransaction } from "./portfolio-health";
 
 const tx = (type: string, date: string, amount: number, shares: number, price = 1, extra: Partial<HealthTransaction> = {}): HealthTransaction => ({ type, date, amount, shares, price, fee: 0, dividendReinvest: false, ...extra });
 
@@ -31,4 +31,12 @@ test("持仓加权风险：最大回撤在 0-100% 之间", () => {
 test("分类偏离超过 5 个百分点标为超配或低配", () => {
   const rows = categoryHealth([{ category: "红利", marketValue: 60 }, { category: "黄金", marketValue: 40 }], [{ categoryName: "红利", targetPercent: 50 }, { categoryName: "黄金", targetPercent: 50 }, { categoryName: "债券", targetPercent: 0 }]);
   assert.deepEqual(rows.map((row) => [row.category, row.status]), [["红利", "OVER"], ["黄金", "UNDER"]]);
+});
+
+test("Modified Dietz：年中投入的资金只按持有天数计入本金", () => {
+  // 年初 100，年中投入 100，年末 210：收益 10，平均本金约 150
+  const result = modifiedDietz({ startValue: 100, endValue: 210, flows: [{ date: "2026-07-02", amount: 100 }], startDate: "2026-01-01", endDate: "2026-12-31" });
+  assert.equal(Math.round(result.profit), 10);
+  assert.ok(Math.abs(result.rate! - 10 / 150 * 100) < 0.5);
+  assert.equal(modifiedDietz({ startValue: 0, endValue: 0, flows: [], startDate: "2026-01-01", endDate: "2026-12-31" }).rate, null);
 });

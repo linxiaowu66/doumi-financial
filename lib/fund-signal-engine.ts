@@ -22,6 +22,8 @@ export type HouseholdStrategySummary = {
   rows: HouseholdAllocationRow[];
   accountsNeedingReview: Array<{ name: string; value: number; reason: string }>;
   note: string;
+  /** 趋势策略（卫星）基金当前总市值、占家庭总资产比例和上限。 */
+  satellite: { value: number; percent: number; capPercent: number; overCap: boolean };
 };
 
 export type FundSignal = {
@@ -95,8 +97,13 @@ const DRAWDOWN_WINDOW = 250;
 /** 只加载近 800 天净值，满足均线、回撤窗口和波动率计算。 */
 const SIGNAL_HISTORY_DAYS = 800;
 const STOP_LOSS_PERCENT = 15;
-const STOP_LOSS_INTERVAL_DAYS = 14;
+/** 跌破止损线后多少个净值点内仍提醒；更早跌破的仓位视为已经错过止损时点，由用户自行决定。 */
+const STOP_LOSS_FRESH_POINTS = 20;
 const REBALANCE_INTERVAL_DAYS = 30;
+/** 再平衡开始后，持续分批直到偏离目标不超过该百分点（滞后区间，避免停在允许带边缘）。 */
+const REBALANCE_STOP_WITHIN_PERCENT = 2;
+/** 最近多少天内出现过同向再平衡信号，视为"再平衡进行中"。 */
+const REBALANCE_ACTIVE_DAYS = 45;
 const REBALANCE_CATEGORIES = ["EQUITY", "FIXED_INCOME", "GOLD"] as const;
 const CATEGORY_LABELS: Record<string, string> = { EQUITY: "权益", FIXED_INCOME: "固收", GOLD: "黄金", CASH_FLOW: "现金流", OTHER: "其他" };
 const DEFAULT_TARGET_ALLOCATION: Record<string, number> = { EQUITY: 40, FIXED_INCOME: 30, GOLD: 10, CASH_FLOW: 20, OTHER: 0 };
@@ -117,14 +124,19 @@ export function shouldSellOnTrendBreak(marketValue: number, holdingCost: number,
 export type TrendExit = { signal: "止损减仓" | "盈利减仓" | "趋势止损"; sellRatio: number };
 
 /**
- * 趋势资产的退出规则：亏损达到成本 15% 且弱于 20 日均线时止损减仓（14 天内不重复）；
- * 确认趋势破坏时不论盈亏都减仓，每轮破坏只触发一次。
+ * 趋势资产的退出规则：
+ * - 止损：刚跌破成本 15% 止损线（20 个净值点内）且弱于 20 日均线时减仓；同一轮跌破已卖出或已跳过就不再提醒。
+ * - 趋势破坏：确认破坏时不论盈亏都减仓；同一轮破坏已卖出或已跳过就不再提醒。
  */
-export function decideTrendExit(input: { marketValue: number; holdingCost: number; confirmedTrendBreak: boolean; soldThisBreak: boolean; below20: boolean; daysSinceLastSell: number }): TrendExit | null {
+export function decideTrendExit(input: { marketValue: number; holdingCost: number; confirmedTrendBreak: boolean; handledThisBreak: boolean; below20: boolean; stopLossFresh: boolean; handledThisStop: boolean }): TrendExit | null {
   if (input.holdingCost <= 0 || input.marketValue <= 1) return null;
   const lossPercent = (input.holdingCost - input.marketValue) / input.holdingCost * 100;
-  if (lossPercent >= STOP_LOSS_PERCENT && input.below20 && input.daysSinceLastSell >= STOP_LOSS_INTERVAL_DAYS) return { signal: "止损减仓", sellRatio: 0.5 };
-  if (!input.confirmedTrendBreak || input.soldThisBreak) return null;
+  if (lossPercent >= STOP_LOSS_PERCENT) {
+    if (input.below20 && input.stopLossFresh && !input.handledThisStop) return { signal: "止损减仓", sellRatio: 0.5 };
+    // 已错过止损时点（早已跌破止损线）：不再用趋势止损追溯卖出，等待回到止损线以内后再按趋势规则处理
+    if (!input.stopLossFresh) return null;
+  }
+  if (!input.confirmedTrendBreak || input.handledThisBreak) return null;
   if (shouldSellOnTrendBreak(input.marketValue, input.holdingCost, true)) return { signal: "盈利减仓", sellRatio: 0.25 };
   return { signal: "趋势止损", sellRatio: 0.5 };
 }
@@ -154,6 +166,8 @@ export function planHouseholdRebalance(input: {
   emergencyCashAmount: number;
   rebalanceFunds: Record<string, number | null | undefined>;
   funds: Map<number, RebalanceFundState>;
+  /** 最近仍在进行中的再平衡方向（按再平衡基金）。 */
+  activeRebalance?: Map<number, "BUY" | "SELL">;
 }): RebalanceOrder[] {
   const total = input.rows.reduce((sum, row) => sum + row.value, 0);
   if (total <= 0) return [];
@@ -162,15 +176,21 @@ export function planHouseholdRebalance(input: {
   const candidates = REBALANCE_CATEGORIES.map((category) => {
     const value = valueOf(category);
     const targetPercent = Number(input.targetAllocation[category] || 0);
-    return { category, value, currentPercent: value / total * 100, targetPercent, gap: total * targetPercent / 100 - value };
-  }).filter((row) => Math.abs(row.currentPercent - row.targetPercent) > input.bandPercent).sort((a, b) => b.gap - a.gap);
+    const gap = total * targetPercent / 100 - value;
+    const deviation = Math.abs(value / total * 100 - targetPercent);
+    const fundId = input.rebalanceFunds[category];
+    const continuing = !!fundId && input.activeRebalance?.get(fundId) === (gap > 0 ? "BUY" : "SELL") && deviation > REBALANCE_STOP_WITHIN_PERCENT;
+    return { category, value, currentPercent: value / total * 100, targetPercent, gap, outsideBand: deviation > input.bandPercent, continuing };
+  }).filter((row) => row.outsideBand || row.continuing).sort((a, b) => b.gap - a.gap);
   const orders: RebalanceOrder[] = [];
   for (const row of candidates) {
     const fundId = input.rebalanceFunds[row.category];
     const fund = fundId ? input.funds.get(fundId) : undefined;
     if (!fundId || !fund) continue;
     const label = CATEGORY_LABELS[row.category];
-    const head = `家庭${label}当前 ${row.currentPercent.toFixed(1)}%，目标 ${row.targetPercent.toFixed(1)}%，偏离超过 ${input.bandPercent} 个百分点`;
+    const head = row.outsideBand
+      ? `家庭${label}当前 ${row.currentPercent.toFixed(1)}%，目标 ${row.targetPercent.toFixed(1)}%，偏离超过 ${input.bandPercent} 个百分点`
+      : `家庭${label}当前 ${row.currentPercent.toFixed(1)}%，目标 ${row.targetPercent.toFixed(1)}%，再平衡进行中，继续分批直到偏离不超过 ${REBALANCE_STOP_WITHIN_PERCENT} 个百分点`;
     const skip = (why: string) => orders.push({ fundId, category: row.category, action: "NONE", amount: 0, reason: `${head}；${why}` });
     if (!fund.dataOk) { skip("净值数据不足或过旧，暂不再平衡"); continue; }
     if (fund.hasOtherAction) continue;
@@ -278,6 +298,14 @@ function trendBreakAt(history: HistoryPoint[], index: number) {
   return value < ma20 && history[index - 1].value < previousMa20 && value < ma60 && ma20 < ma60 && value < history[index - 20].value;
 }
 
+/** 当前这一轮连续低于止损价的起始位置；没有跌破时返回 null。 */
+export function stopLossRun(history: HistoryPoint[], stopPrice: number): { start: string; points: number } | null {
+  let index = history.length - 1;
+  if (index < 0 || !(stopPrice > 0) || history[index].value >= stopPrice) return null;
+  while (index > 0 && history[index - 1].value < stopPrice) index -= 1;
+  return { start: history[index].date, points: history.length - index };
+}
+
 /** 当前这一轮连续趋势破坏的起始日期。 */
 function trendBreakStart(history: HistoryPoint[]) {
   let start: string | null = null;
@@ -316,6 +344,36 @@ function dailyReturns(history: HistoryPoint[]) {
   return new Map(points.slice(1).map((point, index) => [point.date, point.value / points[index].value - 1]));
 }
 
+const DEFAULT_SATELLITE_CAP_PERCENT = 8;
+
+/**
+ * 卫星仓位上限：趋势策略基金总市值不超过家庭总资产的 capPercent。
+ * 已超限时暂停全部趋势买入；未超限时把单笔买入削减到剩余额度以内（不足 ¥100 则不买）。
+ */
+export function applySatelliteCap(signals: FundSignal[], householdValue: number, capPercent: number) {
+  const value = signals.filter((item) => item.strategyType === "TREND").reduce((sum, item) => sum + Math.max(0, item.marketValue), 0);
+  const percent = householdValue > 0 ? value / householdValue * 100 : 0;
+  // 家庭总资产未知时无法判断占比，不施加上限
+  if (householdValue <= 0) return { value: pct(value), percent: 0, capPercent, overCap: false };
+  const capValue = householdValue * capPercent / 100;
+  let room = Math.max(0, capValue - value);
+  for (const item of signals.filter((signal) => signal.strategyType === "TREND" && signal.action === "BUY").sort((a, b) => b.signalRank - a.signalRank || b.score - a.score)) {
+    const amount = money(Math.min(item.actionAmount, room));
+    if (amount >= 100) {
+      if (amount < item.actionAmount) item.reason = `${item.reason}；受卫星仓位上限 ${capPercent}% 约束，买入额从 ¥${item.actionAmount.toLocaleString()} 削减为 ¥${amount.toLocaleString()}`;
+      item.actionAmount = amount;
+      room -= amount;
+      continue;
+    }
+    item.action = "NONE";
+    item.actionAmount = 0;
+    item.signal = "卫星超上限";
+    item.signalRank = 1;
+    item.reason = `趋势/主题基金合计 ¥${Math.round(value).toLocaleString()}，占家庭总资产 ${percent.toFixed(1)}%，已达到卫星仓位上限 ${capPercent}%，暂停买入`;
+  }
+  return { value: pct(value), percent: pct(percent), capPercent, overCap: percent > capPercent };
+}
+
 export function parseRebalanceFunds(value: string | null | undefined): Record<string, number | null> {
   try {
     const parsed = value ? JSON.parse(value) as Record<string, unknown> : {};
@@ -342,8 +400,8 @@ export async function buildFundSignalResult(userId: number): Promise<FundSignalR
             transactions: { orderBy: [{ date: "asc" }, { id: "asc" }] },
             pendingTransactions: { where: { type: "BUY", status: "WAITING" }, take: 1, select: { id: true } },
             signalExecutions: {
-              where: { userId, action: { in: ["BUY", "SELL"] }, status: { in: ["EXECUTED", "PARTIAL"] }, executedAmount: { gt: 0 }, executedDate: { not: null } },
-              orderBy: { executedDate: "desc" }, take: 10, select: { executedDate: true, action: true },
+              where: { userId, action: { in: ["BUY", "SELL"] }, OR: [{ status: { in: ["EXECUTED", "PARTIAL"] }, executedAmount: { gt: 0 }, executedDate: { not: null } }, { status: "SKIPPED" }] },
+              orderBy: { signalDate: "desc" }, take: 20, select: { executedDate: true, action: true, status: true, signalDate: true },
             },
             netWorthHistory: { where: { date: { gte: historyStartKey } }, orderBy: { date: "asc" }, select: { date: true, netWorth: true, adjustedNetWorth: true } },
           },
@@ -365,7 +423,7 @@ export async function buildFundSignalResult(userId: number): Promise<FundSignalR
     const directionSignals: FundSignal[] = [];
     const buyCandidates: Array<{ fundId: number; item?: FundSignal; gap: number; priority: number; reason: string }> = [];
     const series = new Map<number, Map<string, number>>();
-    const fundData = new Map<number, { history: HistoryPoint[]; latest: number; marketValue: number; holdingCost: number }>();
+    const fundData = new Map<number, { history: HistoryPoint[]; latest: number; marketValue: number; holdingCost: number; holdingShares: number }>();
     const categoryHoldingCosts = new Map<string, number>();
     const categoryMarketValues = new Map<string, number>();
     for (const fund of direction.funds) {
@@ -375,13 +433,13 @@ export async function buildFundSignalResult(userId: number): Promise<FundSignalR
       const snapshot = calcFundSnapshot(fund.transactions, latest || null);
       const marketValue = Number(snapshot.holdingValue);
       const holdingCost = Number(snapshot.holdingCost);
-      fundData.set(fund.id, { history, latest, marketValue, holdingCost });
+      fundData.set(fund.id, { history, latest, marketValue, holdingCost, holdingShares: Number(snapshot.holdingShares) });
       const category = fund.category ?? "未分类";
       categoryHoldingCosts.set(category, (categoryHoldingCosts.get(category) ?? 0) + holdingCost);
       categoryMarketValues.set(category, (categoryMarketValues.get(category) ?? 0) + marketValue);
     }
     for (const fund of direction.funds) {
-      const { history, latest, marketValue, holdingCost } = fundData.get(fund.id)!;
+      const { history, latest, marketValue, holdingCost, holdingShares } = fundData.get(fund.id)!;
       const dataDate = history.at(-1)?.date ?? null;
       const target = direction.categoryTargets.find((item) => item.categoryName === fund.category);
       const classification = classifyFundAsset({ actualCategory: fund.actualCategory, metadataJson: fund.metadataJson, personalCategory: fund.category, fundName: fund.name });
@@ -426,11 +484,21 @@ export async function buildFundSignalResult(userId: number): Promise<FundSignalR
       const targetAmount = expectedAmount > 0 && targetPercent !== null ? expectedAmount * targetPercent / 100 : 0;
       const categoryBuyGap = calculateCategoryBuyGap(targetAmount, categoryHoldingCosts.get(fund.category ?? "未分类") ?? 0);
       const latestDate = (...dates: Array<Date | null | undefined>) => dates.filter((date): date is Date => !!date).sort((a, b) => b.getTime() - a.getTime())[0];
-      const lastBuy = latestDate(fund.transactions.findLast((item) => item.type === "BUY")?.date, fund.signalExecutions.find((item) => item.action === "BUY")?.executedDate);
-      const lastSell = latestDate(fund.transactions.findLast((item) => item.type === "SELL")?.date, fund.signalExecutions.find((item) => item.action === "SELL")?.executedDate);
+      const executed = fund.signalExecutions.filter((item) => item.status !== "SKIPPED");
+      const lastBuy = latestDate(fund.transactions.findLast((item) => item.type === "BUY")?.date, executed.find((item) => item.action === "BUY")?.executedDate);
+      const lastSell = latestDate(fund.transactions.findLast((item) => item.type === "SELL")?.date, executed.find((item) => item.action === "SELL")?.executedDate);
+      // 首页"跳过"卖出 = 本轮选择继续持有
+      const lastSkippedSell = fund.signalExecutions.find((item) => item.status === "SKIPPED" && item.action === "SELL")?.signalDate ?? null;
+      const handledSince = (start: string | null) => !!start && ((!!lastSell && shanghaiDay(lastSell) >= start) || (!!lastSkippedSell && lastSkippedSell >= start));
       const breakStart = holdingTrendAsset && confirmedTrendBreak ? trendBreakStart(history) : null;
-      const soldThisBreak = !!breakStart && !!lastSell && shanghaiDay(lastSell) >= breakStart;
-      const trendExit = holdingTrendAsset ? decideTrendExit({ marketValue, holdingCost, confirmedTrendBreak, soldThisBreak, below20, daysSinceLastSell: daysSince(lastSell) }) : null;
+      const stopRun = holdingTrendAsset && holdingShares > 0 ? stopLossRun(history, holdingCost / holdingShares * (1 - STOP_LOSS_PERCENT / 100)) : null;
+      const trendExit = holdingTrendAsset ? decideTrendExit({
+        marketValue, holdingCost, confirmedTrendBreak, below20,
+        handledThisBreak: handledSince(breakStart),
+        stopLossFresh: !!stopRun && stopRun.points <= STOP_LOSS_FRESH_POINTS,
+        handledThisStop: handledSince(stopRun?.start ?? null),
+      }) : null;
+      const heldBySkip = !!lastSkippedSell && (handledSince(breakStart) || handledSince(stopRun?.start ?? null)) && !(lastSell && shanghaiDay(lastSell) >= lastSkippedSell);
       const triggerStart = categoryBuyGap > 0 ? currentBuyTriggerStart(history, tactical) : null;
       const newTrigger = triggerStart !== null && (!lastBuy || triggerStart > shanghaiDay(lastBuy));
       const spaceBuy = !tactical && newTrigger;
@@ -460,10 +528,18 @@ export async function buildFundSignalResult(userId: number): Promise<FundSignalR
         const pnlText = `${pnl >= 0 ? "盈利" : "亏损"} ¥${Math.abs(pnl).toFixed(0)}（${(pnl / holdingCost * 100).toFixed(1)}%）`;
         if (trendExit.signal === "止损减仓") reasons.push(`持仓${pnlText}，超过成本 ${STOP_LOSS_PERCENT}% 止损线且低于 20 日均线`);
         else reasons.push(`持仓${pnlText}，连续跌破 20 日均线且 20 日均线低于 60 日均线，趋势确认破坏（${breakStart} 起）`);
-      } else if (holdingTrendAsset && confirmedTrendBreak) {
+      } else if (holdingTrendAsset && heldBySkip) {
+        signal = "选择持有";
+        signalRank = 1;
+        reasons.push(`已于 ${lastSkippedSell} 跳过卖出建议，本轮${stopRun ? `跌破止损线（${stopRun.start} 起）` : "趋势破坏"}期间不再提醒；暂停新增买入，等待趋势重新确认`);
+      } else if (holdingTrendAsset && confirmedTrendBreak && handledSince(breakStart)) {
         signal = "趋势破坏，已减仓";
         signalRank = 2;
         reasons.push(`本轮趋势破坏（${breakStart} 起）已于 ${lastSell ? shanghaiDay(lastSell) : "近期"} 卖出，等待新的信号`);
+      } else if (holdingTrendAsset && stopRun && stopRun.points > STOP_LOSS_FRESH_POINTS && (holdingCost - marketValue) / holdingCost * 100 >= STOP_LOSS_PERCENT) {
+        signal = "低于止损线";
+        signalRank = 2;
+        reasons.push(`自 ${stopRun.start} 起低于成本 ${STOP_LOSS_PERCENT}% 止损线，已超过 ${STOP_LOSS_FRESH_POINTS} 个净值点，不再追溯提醒止损；暂停新增买入，等待趋势重新确认`);
       } else if (holdingTrendAsset && (highDrawdown || (below20 && (return20 ?? 0) < 0) || (riskElevated && mediumTrendBreak))) {
         signal = "减仓观察";
         signalRank = 3;
@@ -624,6 +700,7 @@ export async function buildFundSignalResult(userId: number): Promise<FundSignalR
   const householdNotes = [];
   if (accountsNeedingReview.length > 0) householdNotes.push("外部账户没有底层持仓明细，暂不把待确认金额用于基金买卖金额计算；补充分类后再纳入家庭配比");
   if (possibleDuplicateAccounts.length > 0 && directionValue > 0) householdNotes.push(`请确认 ${possibleDuplicateAccounts.join("、")} 是否已包含投资方向里的基金，避免重复计算`);
+  const satelliteCap = applySatelliteCap(signals, combinedValue, Number(policy?.satelliteCapPercent ?? DEFAULT_SATELLITE_CAP_PERCENT));
   if (policy && rebalanceCategoryByFund.size > 0) {
     const targetAllocation = { ...DEFAULT_TARGET_ALLOCATION, ...(JSON.parse(policy.targetAllocationJson) as Record<string, number>) };
     const funds = new Map<number, RebalanceFundState>();
@@ -637,7 +714,14 @@ export async function buildFundSignalResult(userId: number): Promise<FundSignalR
         waitingBuy: timing?.waitingBuy ?? false, daysSinceBuy: daysSince(timing?.lastBuy), daysSinceSell: daysSince(timing?.lastSell),
       });
     }
-    const orders = planHouseholdRebalance({ rows: [...allocation.entries()].map(([assetClass, value]) => ({ assetClass, value })), targetAllocation, bandPercent: Number(policy.rebalanceBandPercent), emergencyCashAmount: Number(policy.emergencyCashAmount), rebalanceFunds, funds });
+    const activeSince = dayKey(new Date(Date.now() - REBALANCE_ACTIVE_DAYS * 86400000));
+    const recentRebalance = await prisma.fundSignalDailySnapshot.findMany({
+      where: { userId, fundId: { in: [...rebalanceCategoryByFund.keys()] }, date: { gte: activeSince }, signal: { in: ["再平衡买入", "再平衡卖出"] } },
+      orderBy: { date: "desc" }, select: { fundId: true, action: true },
+    });
+    const activeRebalance = new Map<number, "BUY" | "SELL">();
+    for (const row of recentRebalance) if (!activeRebalance.has(row.fundId) && (row.action === "BUY" || row.action === "SELL")) activeRebalance.set(row.fundId, row.action);
+    const orders = planHouseholdRebalance({ activeRebalance, rows: [...allocation.entries()].map(([assetClass, value]) => ({ assetClass, value })), targetAllocation, bandPercent: Number(policy.rebalanceBandPercent), emergencyCashAmount: Number(policy.emergencyCashAmount), rebalanceFunds, funds });
     for (const order of orders) {
       const item = signals.find((signal) => signal.fundId === order.fundId);
       if (!item) continue;
@@ -660,6 +744,7 @@ export async function buildFundSignalResult(userId: number): Promise<FundSignalR
     rows,
     accountsNeedingReview,
     note: householdNotes.length > 0 ? `${householdNotes.join("；")}。` : "家庭资产已按当前可识别的基金分类和账户名称汇总。",
+    satellite: satelliteCap,
   };
   return { generatedAt: new Date().toISOString(), asOfDate: cutoffKey, signals, portfolio, household };
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, App, Button, Card, Col, Empty, Form, Grid, Input, InputNumber, List, Modal, Row, Select, Space, Spin, Table, Tag, Typography } from "antd";
+import { Alert, App, Button, Card, Col, Empty, Flex, Form, Grid, Input, InputNumber, List, Modal, Row, Select, Space, Spin, Statistic, Table, Tag, Typography } from "antd";
 import { ReloadOutlined, SaveOutlined } from "@ant-design/icons";
 import dayjs from "dayjs";
 
@@ -20,7 +20,14 @@ const rebalanceFields = [
   ["GOLD", "黄金再平衡基金"],
 ] as const;
 
-type Policy = { annualReturnTarget: number; emergencyCashAmount: number; rebalanceBandPercent: number; targetAllocation: Record<string, number>; rebalanceFunds?: Record<string, number | null> };
+type Policy = { annualReturnTarget: number; emergencyCashAmount: number; rebalanceBandPercent: number; satelliteCapPercent?: number; targetAllocation: Record<string, number>; rebalanceFunds?: Record<string, number | null> };
+type BenchmarkData = {
+  year: number;
+  asOf: string;
+  portfolio: { rate: number | null; profit: number; startValue: number; endValue: number; netFlow: number; missingStartNav: string[] };
+  benchmark: { rate: number | null; coveredWeight: number; classes: Array<{ category: string; label: string; weight: number; fundName: string | null; return: number | null; assumed: boolean }> };
+  note: string;
+};
 type FundOption = { fundId: number; fundName: string; directionName: string; assetClass: string; marketValue: number; purchaseBlocked: boolean };
 type Holding = { id?: number; fundCode?: string | null; fundName: string; assetClass?: string | null; marketValue: number | null; weight?: number | null; confidence?: number | null; note?: string | null; asOfDate?: string };
 type Account = { id: number; name: string; managerName: string | null; strategyName: string | null; platform: string; sourceType: string; qiemanUserPropertyId: string | null; qiemanUserPropertyIds: string | null; qiemanTokenConfigured: boolean; asOfDate: string | null; householdAsset: { balance: string; asOfDate: string } | null; holdings: Holding[]; imports: Array<{ id: number; asOfDate: string; sourceFileNames: string | null; createdAt: string }> };
@@ -54,6 +61,7 @@ export default function StrategyCenterPage() {
   const [selectedAccountId, setSelectedAccountId] = useState<number | null>(null);
   const [fundOptions, setFundOptions] = useState<FundOption[]>([]);
   const [backfilling, setBackfilling] = useState(false);
+  const [benchmark, setBenchmark] = useState<BenchmarkData | null>(null);
 
   const selectedAccount = accounts.find((account) => account.id === selectedAccountId) || accounts[0] || null;
 
@@ -73,6 +81,7 @@ export default function StrategyCenterPage() {
       if (!syncResponse.ok) throw new Error(syncData.error || "加载同步状态失败");
       if (!rebalanceResponse.ok) throw new Error(rebalance.error || "加载再平衡建议失败");
       if (!virtualResponse.ok) throw new Error(virtualData.error || "加载虚拟信号账户失败");
+      fetch("/api/household-policy/benchmark").then((response) => (response.ok ? response.json() : null)).then(setBenchmark).catch(() => setBenchmark(null));
       if (signalResponse.ok) {
         const signalData = await signalResponse.json() as { signals?: FundOption[] };
         const unique = new Map((signalData.signals ?? []).map((item) => [item.fundId, item]));
@@ -276,9 +285,10 @@ export default function StrategyCenterPage() {
         <Card title="家庭资产政策" extra={<Tag color="blue">生成建议，不自动下单</Tag>} style={{ marginBottom: 16 }}>
           <Form form={policyForm} layout="vertical" onFinish={savePolicy}>
             <Row gutter={[16, 8]}>
-              <Col xs={24} sm={8}><Form.Item name="annualReturnTarget" label="长期目标年化（%）"><InputNumber min={0} max={100} precision={2} style={{ width: "100%" }} /></Form.Item></Col>
-              <Col xs={24} sm={8}><Form.Item name="emergencyCashAmount" label="现金安全垫（元）"><InputNumber min={0} precision={2} style={{ width: "100%" }} /></Form.Item></Col>
-              <Col xs={24} sm={8}><Form.Item name="rebalanceBandPercent" label="再平衡允许偏离（百分点）"><InputNumber min={0} max={50} precision={2} style={{ width: "100%" }} /></Form.Item></Col>
+              <Col xs={24} sm={12} md={6}><Form.Item name="annualReturnTarget" label="长期目标年化（%）"><InputNumber min={0} max={100} precision={2} style={{ width: "100%" }} /></Form.Item></Col>
+              <Col xs={24} sm={12} md={6}><Form.Item name="emergencyCashAmount" label="现金安全垫（元）"><InputNumber min={0} precision={2} style={{ width: "100%" }} /></Form.Item></Col>
+              <Col xs={24} sm={12} md={6}><Form.Item name="rebalanceBandPercent" label="再平衡允许偏离（百分点）"><InputNumber min={0} max={50} precision={2} style={{ width: "100%" }} /></Form.Item></Col>
+              <Col xs={24} sm={12} md={6}><Form.Item name="satelliteCapPercent" label="卫星仓位上限（%）" tooltip="趋势策略基金（主题、行业等）合计市值占家庭总资产的上限，超过后暂停它们的买入"><InputNumber min={0} max={100} precision={2} style={{ width: "100%" }} /></Form.Item></Col>
             </Row>
             <Text strong>家庭目标配置</Text>
             <Row gutter={[16, 8]} style={{ marginTop: 8 }}>
@@ -350,6 +360,25 @@ export default function StrategyCenterPage() {
             <Table rowKey="category" size="small" pagination={false} scroll={{ x: 820 }} dataSource={rebalanceData.rows} columns={[{ title: "资产类别", dataIndex: "category", render: (value: string) => allocationFields.find(([key]) => key === value)?.[1] || value }, { title: "当前比例", dataIndex: "currentPercent", render: (value: number) => `${value.toFixed(1)}%` }, { title: "目标比例", dataIndex: "targetPercent", render: (value: number) => `${value.toFixed(1)}%` }, { title: "缺口金额", dataIndex: "gapAmount", render: (value: number) => `${value >= 0 ? "需增加" : "可减少"} ¥${Math.abs(value).toLocaleString()}` }, { title: "建议", dataIndex: "recommendedAction", render: (value: string, row: RebalanceRow) => <Tag color={value === "BUY" ? "green" : value === "SELL" ? "red" : "default"}>{value === "BUY" ? `增加 ¥${row.recommendedAmount.toLocaleString()}` : value === "SELL" ? `减少 ¥${row.recommendedAmount.toLocaleString()}` : "保持"}</Tag> }]} />
             <Text type="secondary">{rebalanceData.note}</Text>
           </Space> : <Empty description="暂无再平衡数据" />}
+        </Card>
+
+        <Card title={benchmark ? `${benchmark.year} 年收益 vs 政策基准` : "今年收益 vs 政策基准"} extra={<Tag color="blue">年度复盘</Tag>} style={{ marginBottom: 16 }}>
+          {benchmark ? <Space direction="vertical" size={10} style={{ width: "100%" }}>
+            <Row gutter={[12, 12]}>
+              <Col xs={8}><Statistic title="基金方向" value={benchmark.portfolio.rate ?? 0} precision={2} suffix="%" valueStyle={{ color: (benchmark.portfolio.rate ?? 0) >= 0 ? "#cf1322" : "#3f8600" }} /></Col>
+              <Col xs={8}><Statistic title="政策基准" value={benchmark.benchmark.rate ?? 0} precision={2} suffix="%" valueStyle={{ color: (benchmark.benchmark.rate ?? 0) >= 0 ? "#cf1322" : "#3f8600" }} /></Col>
+              <Col xs={8}><Statistic title="差额" value={benchmark.portfolio.rate !== null && benchmark.benchmark.rate !== null ? benchmark.portfolio.rate - benchmark.benchmark.rate : 0} precision={2} suffix="pp" prefix={benchmark.portfolio.rate !== null && benchmark.benchmark.rate !== null && benchmark.portfolio.rate - benchmark.benchmark.rate > 0 ? "+" : ""} /></Col>
+            </Row>
+            <Text type="secondary">基金方向今年收益 {benchmark.portfolio.profit < 0 ? "-" : ""}{formatMoney(Math.abs(benchmark.portfolio.profit))}，年初市值 {formatMoney(benchmark.portfolio.startValue)}，今年净投入 {benchmark.portfolio.netFlow < 0 ? "-" : ""}{formatMoney(Math.abs(benchmark.portfolio.netFlow))}。数据截至 {benchmark.asOf}。</Text>
+            <div>
+              {benchmark.benchmark.classes.map((item) => <Flex key={item.category} justify="space-between" align="center" gap={8} wrap style={{ padding: "6px 0", borderBottom: "1px solid #f5f5f5" }}>
+                <Space size={6} wrap><Tag color="blue" style={{ margin: 0 }}>{item.label} {item.weight}%</Tag><Text type="secondary">{item.assumed ? "按 0% 计" : item.fundName || "未指定再平衡基金，不计入"}</Text></Space>
+                <Text style={{ whiteSpace: "nowrap" }}>{item.return === null ? "—" : `${item.return >= 0 ? "+" : ""}${item.return.toFixed(2)}%`}</Text>
+              </Flex>)}
+            </div>
+            {benchmark.portfolio.missingStartNav.length > 0 && <Alert type="info" showIcon message={`${benchmark.portfolio.missingStartNav.join("、")} 缺少年初净值，年初市值未计入`} />}
+            <Text type="secondary" style={{ fontSize: 12 }}>{benchmark.note}差额为负说明今年的选基和择时不如“按目标比例持有指数基金并定期再平衡”。</Text>
+          </Space> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无对比数据" />}
         </Card>
 
         <Row gutter={[16, 16]}>
