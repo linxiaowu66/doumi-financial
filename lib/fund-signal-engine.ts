@@ -24,6 +24,13 @@ export type HouseholdStrategySummary = {
   note: string;
   /** 趋势策略（卫星）基金当前总市值、占家庭总资产比例和上限。 */
   satellite: { value: number; percent: number; capPercent: number; overCap: boolean };
+  /** 现金流中可随时动用的部分（不含个人养老金等长期锁定资金）。 */
+  liquidCashValue: number;
+  lockedCashValue: number;
+  /** 按家庭成员拆分的大类金额。 */
+  members: Array<{ name: string; total: number; byClass: Record<string, number>; liquidCash: number; lockedCash: number }>;
+  /** 大类偏离超过允许带但无法生成再平衡订单的原因。 */
+  rebalanceNotes: Array<{ category: string; reason: string }>;
 };
 
 export type FundSignal = {
@@ -164,6 +171,8 @@ export function planHouseholdRebalance(input: {
   targetAllocation: Record<string, number>;
   bandPercent: number;
   emergencyCashAmount: number;
+  /** 计入现金流但不能随时动用的金额（如个人养老金），不计入可投资现金。 */
+  lockedCashValue?: number;
   rebalanceFunds: Record<string, number | null | undefined>;
   funds: Map<number, RebalanceFundState>;
   /** 最近仍在进行中的再平衡方向（按再平衡基金）。 */
@@ -172,7 +181,8 @@ export function planHouseholdRebalance(input: {
   const total = input.rows.reduce((sum, row) => sum + row.value, 0);
   if (total <= 0) return [];
   const valueOf = (category: string) => input.rows.filter((row) => row.assetClass === category).reduce((sum, row) => sum + row.value, 0);
-  let investableCash = input.emergencyCashAmount > 0 ? Math.max(0, valueOf("CASH_FLOW") - input.emergencyCashAmount) : 0;
+  const liquidCash = Math.max(0, valueOf("CASH_FLOW") - (input.lockedCashValue ?? 0));
+  let investableCash = input.emergencyCashAmount > 0 ? Math.max(0, liquidCash - input.emergencyCashAmount) : 0;
   const candidates = REBALANCE_CATEGORIES.map((category) => {
     const value = valueOf(category);
     const targetPercent = Number(input.targetAllocation[category] || 0);
@@ -186,7 +196,11 @@ export function planHouseholdRebalance(input: {
   for (const row of candidates) {
     const fundId = input.rebalanceFunds[row.category];
     const fund = fundId ? input.funds.get(fundId) : undefined;
-    if (!fundId || !fund) continue;
+    if (!fundId) continue;
+    if (!fund) {
+      orders.push({ fundId, category: row.category, action: "NONE", amount: 0, reason: `家庭${CATEGORY_LABELS[row.category]}偏离目标，但指定的再平衡基金不在当前投资方向中，请在策略中枢重新指定` });
+      continue;
+    }
     const label = CATEGORY_LABELS[row.category];
     const head = row.outsideBand
       ? `家庭${label}当前 ${row.currentPercent.toFixed(1)}%，目标 ${row.targetPercent.toFixed(1)}%，偏离超过 ${input.bandPercent} 个百分点`
@@ -200,13 +214,13 @@ export function planHouseholdRebalance(input: {
       if (fund.purchaseBlocked) { skip("该基金当前不可有效申购，请更换再平衡基金"); continue; }
       if (fund.daysSinceBuy < REBALANCE_INTERVAL_DAYS) { skip(`距离上次买入 ${fund.daysSinceBuy} 天，未满 ${REBALANCE_INTERVAL_DAYS} 天分批间隔`); continue; }
       const amount = money(Math.min(row.gap * 0.25, investableCash, fund.dailyLimit ?? Infinity));
-      if (amount < 100) { skip(`安全垫以外可用现金 ¥${Math.floor(investableCash).toLocaleString()}，不足以生成买入`); continue; }
+      if (amount < 100) { skip(`可动用现金（不含个人养老金）扣除安全垫后剩余 ¥${Math.floor(investableCash).toLocaleString()}，不足以生成买入；可补充现金或下调安全垫`); continue; }
       investableCash -= amount;
-      orders.push({ fundId, category: row.category, action: "BUY", amount, reason: `${head}；按市值缺口 ¥${Math.round(row.gap).toLocaleString()} 的 25% 分批买入约 ¥${amount.toLocaleString()}，资金来自现金安全垫以外的现金` });
+      orders.push({ fundId, category: row.category, action: "BUY", amount, reason: `${head}；按市值缺口 ¥${Math.round(row.gap).toLocaleString()} 的 25% 分批买入约 ¥${amount.toLocaleString()}，资金来自安全垫以外的可动用现金（不含个人养老金）` });
     } else {
       if (fund.daysSinceSell < REBALANCE_INTERVAL_DAYS) { skip(`距离上次卖出 ${fund.daysSinceSell} 天，未满 ${REBALANCE_INTERVAL_DAYS} 天分批间隔`); continue; }
       const amount = money(Math.min(-row.gap * 0.25, fund.marketValue));
-      if (amount < 100) { skip("再平衡基金持仓不足，无法通过它减少该大类"); continue; }
+      if (amount < 100) { skip(`指定的再平衡基金当前持仓 ¥${Math.round(fund.marketValue).toLocaleString()}，无法通过它减持约 ¥${Math.round(-row.gap).toLocaleString()}；可从该大类的其他持仓（如股票账户、且慢）手动减持，或更换有持仓的再平衡基金、调整目标比例`); continue; }
       orders.push({ fundId, category: row.category, action: "SELL", amount, reason: `${head}；按市值超配 ¥${Math.round(-row.gap).toLocaleString()} 的 25% 分批卖出约 ¥${amount.toLocaleString()}` });
     }
   }
@@ -407,9 +421,10 @@ export async function buildFundSignalResult(userId: number): Promise<FundSignalR
           },
         },
         categoryTargets: true,
+        householdMember: { select: { name: true } },
       },
     }),
-    prisma.householdAsset.findMany({ where: { userId }, select: { name: true, platform: true, strategyName: true, balance: true, remark: true, strategyAccount: { select: { id: true, holdings: { orderBy: [{ asOfDate: "desc" }, { marketValue: "desc" }] } } } } }),
+    prisma.householdAsset.findMany({ where: { userId }, select: { name: true, platform: true, strategyName: true, balance: true, remark: true, member: { select: { name: true } }, strategyAccount: { select: { id: true, holdings: { orderBy: [{ asOfDate: "desc" }, { marketValue: "desc" }] } } } } }),
     prisma.householdAssetPolicy.findUnique({ where: { userId } }),
   ]);
   const rebalanceFunds = parseRebalanceFunds(policy?.rebalanceFundsJson);
@@ -655,11 +670,21 @@ export async function buildFundSignalResult(userId: number): Promise<FundSignalR
     portfolio.push({ directionId: direction.id, directionName: direction.name, expectedAmount, investedAmount: pct(directionSignals.reduce((sum, item) => sum + item.holdingCost, 0)), marketValue: pct(marketValue), budgetUsedPercent: expectedAmount > 0 ? pct(directionSignals.reduce((sum, item) => sum + item.holdingCost, 0) / expectedAmount * 100) : 0, concentrationHHI: pct(concentrationHHI), categoryConcentrationHHI: pct(categoryConcentrationHHI), averageCorrelation: correlations.length ? pct(correlations.reduce((sum, value) => sum + value, 0) / correlations.length * 100) : null, highestCorrelation: correlations.length ? pct(Math.max(...correlations) * 100) : null, stressTests, signalCounts, dataQuality: { totalFunds: directionSignals.length, heldFunds: heldSignals.length, freshFunds: heldSignals.filter((item) => item.dataFresh).length, insufficientFunds: heldSignals.filter((item) => item.signal === "数据不足").length, staleMetadataFunds: heldSignals.filter((item) => !item.metadataFresh).length, categoryReviewFunds: heldSignals.filter((item) => item.metadataCategory && item.reason.includes("官方分类")).length }, categories: categoryRows.map((item) => ({ category: item.category, investedAmount: pct(item.investedAmount), targetAmount: pct(expectedAmount * item.targetPercent / 100), investedPercent: expectedAmount > 0 ? pct(item.investedAmount / expectedAmount * 100) : 0, marketWeight: categoryMarketTotal > 0 ? pct(item.marketValue / categoryMarketTotal * 100) : 0 })) });
   }
   const allocation = new Map<FundAssetClass | "CASH_FLOW", number>();
+  const memberOfDirection = new Map(directions.map((direction) => [direction.id, direction.householdMember?.name ?? "家庭共有"]));
+  const memberAllocation = new Map<string, { byClass: Record<string, number>; lockedCash: number }>();
+  const addMember = (member: string, category: string, value: number, locked = false) => {
+    const row = memberAllocation.get(member) ?? { byClass: {}, lockedCash: 0 };
+    row.byClass[category] = (row.byClass[category] ?? 0) + value;
+    if (locked) row.lockedCash += value;
+    memberAllocation.set(member, row);
+  };
+  let lockedCashValue = 0;
   let directionValue = 0;
   for (const item of signals) {
     if (item.marketValue <= 0) continue;
     directionValue += item.marketValue;
     allocation.set(item.assetClass, (allocation.get(item.assetClass) ?? 0) + item.marketValue);
+    addMember(memberOfDirection.get(item.directionId) ?? "家庭共有", item.assetClass, item.marketValue);
   }
   const accountsNeedingReview: HouseholdStrategySummary["accountsNeedingReview"] = [];
   const possibleDuplicateAccounts = householdAssets.filter((asset) => /且慢|华泰/.test(asset.name)).map((asset) => asset.name);
@@ -669,6 +694,7 @@ export async function buildFundSignalResult(userId: number): Promise<FundSignalR
     const value = Number(asset.balance);
     if (!Number.isFinite(value) || value <= 0) continue;
     externalAccountValue += value;
+    const member = asset.member?.name ?? "家庭共有";
     const holdings = asset.strategyAccount?.holdings ?? [];
     const latestDate = holdings.map((holding) => new Date(holding.asOfDate).toISOString().slice(0, 10)).sort().at(-1);
     const latestHoldings = asset.platform === "QIEMAN" && latestDate
@@ -679,10 +705,12 @@ export async function buildFundSignalResult(userId: number): Promise<FundSignalR
       for (const holding of latestHoldings) {
         const category = allocationCategoryForPlatform(normalizeQiemanHoldingClass(holding.assetClass, holding.fundName, holding.note));
         allocation.set(category, (allocation.get(category) ?? 0) + Number(holding.marketValue));
+        addMember(member, category, Number(holding.marketValue));
       }
       const residual = value - holdingValue;
       if (residual > 0.01) {
         allocation.set("OTHER", (allocation.get("OTHER") ?? 0) + residual);
+        addMember(member, "OTHER", residual);
         unclassifiedExternalValue += residual;
         accountsNeedingReview.push({ name: asset.name, value: pct(residual), reason: "且慢账户余额与最新底层持仓合计存在差额" });
       }
@@ -690,6 +718,10 @@ export async function buildFundSignalResult(userId: number): Promise<FundSignalR
     }
     const classification = classifyExternalAsset(asset);
     allocation.set(classification.assetClass, (allocation.get(classification.assetClass) ?? 0) + value);
+    // 个人养老金退休前不能支取：计入现金流占比，但不算可动用现金
+    const locked = asset.platform === "PERSONAL_PENSION";
+    if (locked) lockedCashValue += value;
+    addMember(member, classification.assetClass, value, locked);
     if (classification.review) {
       unclassifiedExternalValue += value;
       accountsNeedingReview.push({ name: asset.name, value: pct(value), reason: classification.reason ?? "资产类别待确认" });
@@ -700,6 +732,7 @@ export async function buildFundSignalResult(userId: number): Promise<FundSignalR
   const householdNotes = [];
   if (accountsNeedingReview.length > 0) householdNotes.push("外部账户没有底层持仓明细，暂不把待确认金额用于基金买卖金额计算；补充分类后再纳入家庭配比");
   if (possibleDuplicateAccounts.length > 0 && directionValue > 0) householdNotes.push(`请确认 ${possibleDuplicateAccounts.join("、")} 是否已包含投资方向里的基金，避免重复计算`);
+  const rebalanceNotes: HouseholdStrategySummary["rebalanceNotes"] = [];
   const satelliteCap = applySatelliteCap(signals, combinedValue, Number(policy?.satelliteCapPercent ?? DEFAULT_SATELLITE_CAP_PERCENT));
   if (policy && rebalanceCategoryByFund.size > 0) {
     const targetAllocation = { ...DEFAULT_TARGET_ALLOCATION, ...(JSON.parse(policy.targetAllocationJson) as Record<string, number>) };
@@ -721,19 +754,26 @@ export async function buildFundSignalResult(userId: number): Promise<FundSignalR
     });
     const activeRebalance = new Map<number, "BUY" | "SELL">();
     for (const row of recentRebalance) if (!activeRebalance.has(row.fundId) && (row.action === "BUY" || row.action === "SELL")) activeRebalance.set(row.fundId, row.action);
-    const orders = planHouseholdRebalance({ activeRebalance, rows: [...allocation.entries()].map(([assetClass, value]) => ({ assetClass, value })), targetAllocation, bandPercent: Number(policy.rebalanceBandPercent), emergencyCashAmount: Number(policy.emergencyCashAmount), rebalanceFunds, funds });
+    const orders = planHouseholdRebalance({ activeRebalance, lockedCashValue, rows: [...allocation.entries()].map(([assetClass, value]) => ({ assetClass, value })), targetAllocation, bandPercent: Number(policy.rebalanceBandPercent), emergencyCashAmount: Number(policy.emergencyCashAmount), rebalanceFunds, funds });
+    const cashByMember = [...memberAllocation.entries()].map(([name, row]) => ({ name, liquid: (row.byClass.CASH_FLOW ?? 0) - row.lockedCash })).sort((a, b) => b.liquid - a.liquid);
     for (const order of orders) {
       const item = signals.find((signal) => signal.fundId === order.fundId);
-      if (!item) continue;
-      if (order.action === "NONE") {
-        item.reason = `${item.reason}；${order.reason}`;
+      if (order.action === "NONE" || !item) {
+        rebalanceNotes.push({ category: order.category, reason: order.reason });
+        if (item) item.reason = `${item.reason}；${order.reason}`;
         continue;
       }
+      const owner = memberOfDirection.get(item.directionId) ?? "家庭共有";
+      const account = `在 ${owner} 的「${item.directionName}」${order.action === "BUY" ? "买入" : "卖出"}`;
+      const ownerCash = cashByMember.find((row) => row.name === owner);
+      const cashHint = order.action !== "BUY" ? "" : ownerCash && ownerCash.liquid >= order.amount
+        ? `，建议使用 ${owner} 的可动用现金（约 ¥${Math.round(ownerCash.liquid).toLocaleString()}）`
+        : cashByMember[0] ? `，${owner} 的可动用现金不足，可先从 ${cashByMember[0].name} 的现金（约 ¥${Math.round(cashByMember[0].liquid).toLocaleString()}）转入` : "";
       item.action = order.action;
       item.actionAmount = order.amount;
       item.signal = order.action === "BUY" ? "再平衡买入" : "再平衡卖出";
       item.signalRank = 1;
-      item.reason = order.reason;
+      item.reason = `${order.reason}；${account}${cashHint}`;
     }
   }
   const household: HouseholdStrategySummary = {
@@ -745,6 +785,16 @@ export async function buildFundSignalResult(userId: number): Promise<FundSignalR
     accountsNeedingReview,
     note: householdNotes.length > 0 ? `${householdNotes.join("；")}。` : "家庭资产已按当前可识别的基金分类和账户名称汇总。",
     satellite: satelliteCap,
+    liquidCashValue: pct(Math.max(0, (allocation.get("CASH_FLOW") ?? 0) - lockedCashValue)),
+    lockedCashValue: pct(lockedCashValue),
+    members: [...memberAllocation.entries()].map(([name, row]) => ({
+      name,
+      total: pct(Object.values(row.byClass).reduce((sum, value) => sum + value, 0)),
+      byClass: Object.fromEntries(Object.entries(row.byClass).map(([category, value]) => [category, pct(value)])),
+      liquidCash: pct((row.byClass.CASH_FLOW ?? 0) - row.lockedCash),
+      lockedCash: pct(row.lockedCash),
+    })).sort((a, b) => b.total - a.total),
+    rebalanceNotes,
   };
   return { generatedAt: new Date().toISOString(), asOfDate: cutoffKey, signals, portfolio, household };
 }

@@ -35,7 +35,8 @@ type HouseholdAllocation = { category: string; value: number };
 type PolicyForm = Policy & { targetAllocation: Record<string, number> };
 type SyncRun = { id: number; kind: string; scope: string | null; status: string; asOfDate: string | null; itemCount: number; errorMessage: string | null; startedAt: string; completedAt: string | null };
 type RebalanceRow = { category: string; currentValue: number; currentPercent: number; targetPercent: number; targetValue: number; gapAmount: number; recommendedAction: string; recommendedAmount: number; status: string };
-type RebalanceData = { total: number; band: number; emergencyCashAmount: number; cashReserveGap: number; rows: RebalanceRow[]; note: string };
+type MemberAllocation = { name: string; total: number; byClass: Record<string, number>; liquidCash: number; lockedCash: number };
+type RebalanceData = { total: number; band: number; emergencyCashAmount: number; cashReserveGap: number; liquidCashValue?: number; lockedCashValue?: number; rows: RebalanceRow[]; note: string };
 type PortfolioBacktestData = { result: { enoughData: boolean; observations: number; funds: number; dataGrade?: string; strategy?: { totalReturn: number; annualizedReturn: number; annualizedVolatility: number; sharpe: number | null; maxDrawdown: number; trades: number; turnover: number }; firstDate?: string; lastDate?: string; rebalanceFrequency?: string; robustness?: { recommendedMinimumObservations: number; note: string; feeStress: Array<{ multiplier: number; enoughData: boolean; strategy?: { annualizedReturn: number; maxDrawdown: number } | null }>; rebalanceSensitivity: Array<{ frequency: string; enoughData: boolean; strategy?: { annualizedReturn: number; maxDrawdown: number } | null }>; walkForward: Array<{ name: string; enoughData: boolean; observations: number; dataGrade: string; strategy?: { annualizedReturn: number; maxDrawdown: number } | null }> } }; method: string; excludedFunds?: Array<{ id: number; name: string; directionName: string; assetClass: string; observations: number; reason: string }> };
 type VirtualAccount = { id: number; name: string; initialCash: number; cash: number; asOfDate: string | null; positions: Array<{ fundId: number; shares: number }>; trades: Array<{ id: number; fundId: number; signalDate: string; action: string; amount: number; price: number; shares: number; fee: number; reason: string | null; fund: { name: string; code: string }; direction: { name: string } }> };
 
@@ -62,6 +63,7 @@ export default function StrategyCenterPage() {
   const [fundOptions, setFundOptions] = useState<FundOption[]>([]);
   const [backfilling, setBackfilling] = useState(false);
   const [benchmark, setBenchmark] = useState<BenchmarkData | null>(null);
+  const [memberAllocation, setMemberAllocation] = useState<MemberAllocation[]>([]);
 
   const selectedAccount = accounts.find((account) => account.id === selectedAccountId) || accounts[0] || null;
 
@@ -83,7 +85,8 @@ export default function StrategyCenterPage() {
       if (!virtualResponse.ok) throw new Error(virtualData.error || "加载虚拟信号账户失败");
       fetch("/api/household-policy/benchmark").then((response) => (response.ok ? response.json() : null)).then(setBenchmark).catch(() => setBenchmark(null));
       if (signalResponse.ok) {
-        const signalData = await signalResponse.json() as { signals?: FundOption[] };
+        const signalData = await signalResponse.json() as { signals?: FundOption[]; household?: { members?: MemberAllocation[] } };
+        setMemberAllocation(signalData.household?.members ?? []);
         const unique = new Map((signalData.signals ?? []).map((item) => [item.fundId, item]));
         setFundOptions([...unique.values()]);
       }
@@ -326,6 +329,26 @@ export default function StrategyCenterPage() {
                 { title: "状态", dataIndex: "status", render: (value: string, row: (typeof householdAllocationRows)[number]) => <Tag color={row.statusColor}>{value}</Tag> },
               ]}
             /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无可识别的家庭资产数据" />}
+            {memberAllocation.length > 0 && <>
+              <Text strong style={{ marginTop: 8 }}>按成员拆分</Text>
+              <Row gutter={[12, 12]}>
+                {memberAllocation.map((member) => (
+                  <Col xs={24} md={12} key={member.name}>
+                    <Card size="small" title={<Flex justify="space-between" wrap gap={8}><span>{member.name}</span><Text type="secondary">{formatMoney(member.total)}</Text></Flex>} style={{ height: "100%" }}>
+                      {allocationFields.filter(([key]) => (member.byClass[key] ?? 0) > 0.5).map(([key, label]) => {
+                        const value = member.byClass[key] ?? 0;
+                        return <Flex key={key} justify="space-between" gap={8} wrap style={{ padding: "3px 0" }}>
+                          <Text>{label}</Text>
+                          <Text style={{ whiteSpace: "nowrap" }}>{formatMoney(value)}<Text type="secondary">（{member.total > 0 ? (value / member.total * 100).toFixed(1) : "0.0"}%）</Text></Text>
+                        </Flex>;
+                      })}
+                      {(member.byClass.CASH_FLOW ?? 0) > 0.5 && <Text type="secondary" style={{ display: "block", fontSize: 12, marginTop: 4 }}>其中可动用现金 {formatMoney(member.liquidCash)}{member.lockedCash > 0.5 ? `，个人养老金 ${formatMoney(member.lockedCash)}（退休前不可支取）` : ""}</Text>}
+                    </Card>
+                  </Col>
+                ))}
+              </Row>
+              <Text type="secondary">两个人的账户各自独立，家庭配置看合计即可，不要求每个人都达到目标比例；补仓时优先在有闲置现金的成员账户里操作。</Text>
+            </>}
             <Text type="secondary">口径：已包含家庭资产总账和且慢账户的最新底层持仓；盈米宝计入现金流，且慢账户不会与底层持仓重复计算。正数缺口表示相对目标低配，负数表示高配。状态会使用上方设置的再平衡允许偏离百分点。</Text>
           </Space>
         </Card>
@@ -356,7 +379,7 @@ export default function StrategyCenterPage() {
 
         <Card title="家庭再平衡建议" extra={<Tag color="orange">首页计划</Tag>} style={{ marginBottom: 16 }}>
           {rebalanceData ? <Space direction="vertical" size={10} style={{ width: "100%" }}>
-            <Text type="secondary">当前可识别资产 ¥{rebalanceData.total.toLocaleString()}，允许偏离 {rebalanceData.band} 个百分点。安全垫不足：¥{rebalanceData.cashReserveGap.toLocaleString()}。</Text>
+            <Text type="secondary">当前可识别资产 ¥{rebalanceData.total.toLocaleString()}，允许偏离 {rebalanceData.band} 个百分点。可动用现金 {formatMoney(rebalanceData.liquidCashValue ?? 0)}{(rebalanceData.lockedCashValue ?? 0) > 0 ? `（不含个人养老金 ${formatMoney(rebalanceData.lockedCashValue ?? 0)}）` : ""}，现金安全垫 {formatMoney(rebalanceData.emergencyCashAmount)}{rebalanceData.cashReserveGap > 0 ? `，还差 ${formatMoney(rebalanceData.cashReserveGap)}` : ""}。</Text>
             <Table rowKey="category" size="small" pagination={false} scroll={{ x: 820 }} dataSource={rebalanceData.rows} columns={[{ title: "资产类别", dataIndex: "category", render: (value: string) => allocationFields.find(([key]) => key === value)?.[1] || value }, { title: "当前比例", dataIndex: "currentPercent", render: (value: number) => `${value.toFixed(1)}%` }, { title: "目标比例", dataIndex: "targetPercent", render: (value: number) => `${value.toFixed(1)}%` }, { title: "缺口金额", dataIndex: "gapAmount", render: (value: number) => `${value >= 0 ? "需增加" : "可减少"} ¥${Math.abs(value).toLocaleString()}` }, { title: "建议", dataIndex: "recommendedAction", render: (value: string, row: RebalanceRow) => <Tag color={value === "BUY" ? "green" : value === "SELL" ? "red" : "default"}>{value === "BUY" ? `增加 ¥${row.recommendedAmount.toLocaleString()}` : value === "SELL" ? `减少 ¥${row.recommendedAmount.toLocaleString()}` : "保持"}</Tag> }]} />
             <Text type="secondary">{rebalanceData.note}</Text>
           </Space> : <Empty description="暂无再平衡数据" />}

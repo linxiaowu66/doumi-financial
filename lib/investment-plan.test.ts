@@ -58,3 +58,14 @@ test("rebalance orders replace the review item and missing reserve is flagged", 
     assert.match(plan.guardrails.join(), /现金安全垫未设置/);
     assert.deepEqual(plan.actions.map((action) => action.title), ["止损减仓 · 主题", "再平衡卖出 · 宽基"]);
 });
+
+test("review items show why a rebalance order could not be produced", () => {
+    const plan = buildInvestmentPlan({
+      ...base,
+      household: { ...base.household, rebalanceNotes: [{ category: "EQUITY", reason: "指定的再平衡基金当前持仓 ¥0，无法通过它减持" }] },
+      rebalance: { cashReserveGap: 5879, emergencyCashAmount: 360000, rebalanceFunds: { EQUITY: 1 }, rows: [{ category: "EQUITY", currentPercent: 49, targetPercent: 40, gapAmount: -170000, recommendedAction: "SELL", recommendedAmount: 170000, status: "OVERWEIGHT" }] },
+    });
+    assert.equal(plan.gate, "BLOCKED");
+    assert.match(plan.guardrails.join(), /不含个人养老金/);
+    assert.match(plan.actions[0]?.reason || "", /当前持仓 ¥0/);
+});

@@ -161,3 +161,14 @@ test("卫星仓位上限：超限暂停趋势买入，未超限时削减到剩�
   assert.equal(near[1].action, "BUY");
   assert.equal(near[1].actionAmount, 1500);
 });
+
+test("个人养老金不算可投资现金；再平衡基金无持仓时给出可执行的原因", () => {
+  const fund = (fundId: number, marketValue: number): RebalanceFundState => ({ fundId, marketValue, dataOk: true, hasOtherAction: false, purchaseBlocked: false, dailyLimit: null, waitingBuy: false, daysSinceBuy: Infinity, daysSinceSell: Infinity });
+  const rows = [{ assetClass: "EQUITY", value: 490000 }, { assetClass: "FIXED_INCOME", value: 226000 }, { assetClass: "GOLD", value: 32000 }, { assetClass: "CASH_FLOW", value: 252000 }];
+  const input = { rows, targetAllocation: { EQUITY: 40, FIXED_INCOME: 30, GOLD: 5, CASH_FLOW: 25, OTHER: 0 }, bandPercent: 5, emergencyCashAmount: 190000, rebalanceFunds: { EQUITY: 1, FIXED_INCOME: 2 }, funds: new Map([[1, fund(1, 0)], [2, fund(2, 100000)]]) };
+  assert.equal(planHouseholdRebalance(input).find((order) => order.fundId === 2)?.action, "BUY");
+  const locked = planHouseholdRebalance({ ...input, lockedCashValue: 64000 });
+  assert.equal(locked.find((order) => order.fundId === 2)?.action, "NONE");
+  assert.match(locked.find((order) => order.fundId === 2)?.reason || "", /不含个人养老金/);
+  assert.match(locked.find((order) => order.fundId === 1)?.reason || "", /当前持仓 ¥0，无法通过它减持/);
+});

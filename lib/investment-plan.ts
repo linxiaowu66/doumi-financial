@@ -6,6 +6,7 @@ export interface InvestmentPlanInput {
     unclassifiedExternalValue: number;
     accountsNeedingReview: Array<{ name: string; value: number; reason: string }>;
     satellite?: { value: number; percent: number; capPercent: number; overCap: boolean };
+    rebalanceNotes?: Array<{ category: string; reason: string }>;
   };
   rebalance: {
     cashReserveGap: number;
@@ -59,12 +60,14 @@ export interface InvestmentPlan {
   generatedAt: string;
 }
 
+const CATEGORY_LABELS: Record<string, string> = { EQUITY: "权益", FIXED_INCOME: "固收", GOLD: "黄金", CASH_FLOW: "现金流", OTHER: "其他" };
+
 export function buildInvestmentPlan(input: InvestmentPlanInput, generatedAt = new Date().toISOString()): InvestmentPlan {
   const guardrails: string[] = [];
   const reviewItems = input.household.accountsNeedingReview.map((item) => `${item.name}：${item.reason}`);
   const cashBlocked = input.rebalance.cashReserveGap > 0;
   const classificationBlocked = input.household.unclassifiedExternalValue > 0;
-  if (cashBlocked) guardrails.push(`现金安全垫还缺 ¥${input.rebalance.cashReserveGap.toLocaleString()}，暂停新增买入`);
+  if (cashBlocked) guardrails.push(`可动用现金（不含个人养老金）比现金安全垫少 ¥${Math.round(input.rebalance.cashReserveGap).toLocaleString()}，暂停新增买入；可补充现金或下调安全垫`);
   const emergencyUnset = input.rebalance.emergencyCashAmount !== undefined && input.rebalance.emergencyCashAmount <= 0;
   if (emergencyUnset) guardrails.push("现金安全垫未设置，家庭再平衡买入暂停；请在策略中枢按 6-12 个月家庭支出填写");
   const satellite = input.household.satellite;
@@ -105,17 +108,21 @@ export function buildInvestmentPlan(input: InvestmentPlanInput, generatedAt = ne
   const rebalancedCategories = new Set(actions.filter((action) => action.kind !== "REVIEW").map((action) => input.signals.find((signal) => signal.fundId === action.fundId)?.rebalanceCategory).filter(Boolean));
   for (const row of input.rebalance.rows.filter((item) => item.recommendedAction !== "NONE" && item.recommendedAmount > 0 && !rebalancedCategories.has(item.category))) {
     const designated = input.rebalance.rebalanceFunds?.[row.category];
-    const note = row.category === "CASH_FLOW" || row.category === "OTHER"
-      ? "现金流和其他资产由权益、固收、黄金的再平衡订单承接，不单独生成订单。"
-      : designated
-        ? "已指定再平衡基金，本次未生成订单的原因见该基金信号。"
-        : "未指定再平衡基金，请在策略中枢为该大类指定一只基金后自动生成分批订单。";
+    const blocker = input.household.rebalanceNotes?.find((item) => item.category === row.category)?.reason;
+    const note = blocker
+      ? blocker
+      : row.category === "CASH_FLOW" || row.category === "OTHER"
+        ? "现金流和其他资产由权益、固收、黄金的再平衡订单承接，不单独生成订单。"
+        : designated
+          ? "已指定再平衡基金，本次未生成订单的原因见该基金信号。"
+          : "未指定再平衡基金，请在策略中枢为该大类指定一只基金后自动生成分批订单。";
     actions.push({
       key: `allocation-review-${row.category}`,
       kind: "REVIEW",
-      title: `配置待复核 · ${row.category}`,
+      title: `配置待复核 · ${CATEGORY_LABELS[row.category] ?? row.category}`,
       amount: 0,
-      priority: 0,
+      // 家庭配置偏离比单只基金的申购限制更重要，排在申购复核之前
+      priority: 1.5,
       reason: `当前 ${row.currentPercent.toFixed(1)}%，目标 ${row.targetPercent.toFixed(1)}%，偏离金额约 ¥${Math.round(Math.abs(row.gapAmount)).toLocaleString()}；${note}`,
     });
   }
