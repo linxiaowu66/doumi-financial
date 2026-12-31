@@ -251,10 +251,10 @@ export async function GET(
       );
 
       // 累计总收益
+      // 分红再投资的份额已计入持仓市值（成本不变），不再重复相加
       const totalProfit = holdingProfit
         .plus(totalSellProfit)
-        .plus(totalDividendCash)
-        .plus(totalDividendReinvest);
+        .plus(totalDividendCash);
 
       // 计算每日盈亏（相对于前一天的变化）
       const currentCumulativeProfit = totalProfit;

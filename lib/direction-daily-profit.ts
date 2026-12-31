@@ -188,10 +188,10 @@ export async function calculateDirectionDailyProfit(
 
   // 计算收益指标
   const holdingProfit = totalCurrentValue.minus(totalCost); // 持仓收益
+  // 累计总收益；分红再投资的份额已计入持仓市值（成本不变），不再重复相加
   const totalProfit = holdingProfit
     .plus(totalSellProfit)
-    .plus(totalDividendCash)
-    .plus(totalDividendReinvest); // 累计总收益
+    .plus(totalDividendCash);
 
   const totalProfitRate = totalInvested.isZero()
     ? new Decimal(0)

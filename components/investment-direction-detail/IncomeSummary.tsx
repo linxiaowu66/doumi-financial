@@ -177,7 +177,7 @@ export default function IncomeSummary({ summary, onRefresh, directionType }: Inc
             title={
               <Space>
                 累计总收益
-                <Tooltip title="持仓收益 + 卖出收益 + 现金分红 + 分红再投资，反映整体投资盈亏">
+                <Tooltip title="持仓收益 + 卖出收益 + 现金分红，反映整体投资盈亏；分红再投资的份额已计入持仓市值">
                   <QuestionCircleOutlined
                     style={{
                       color: "#1890ff",
@@ -273,8 +273,8 @@ export default function IncomeSummary({ summary, onRefresh, directionType }: Inc
       </Row>
       <Divider style={{ margin: "16px 0" }} />
       <Text type="secondary">
-        包含{summary.fundCount}只${assetLabel}的完整收益统计，累计收益 = 持仓收益 +
-        卖出收益 + 现金分红 + 分红再投资
+        包含{summary.fundCount}只{assetLabel}的完整收益统计，累计收益 = 持仓收益 +
+        卖出收益 + 现金分红（分红再投资的份额已计入持仓市值，不重复计算）
       </Text>
     </Card>
   );

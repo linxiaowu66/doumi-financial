@@ -137,7 +137,8 @@ export async function GET(
     }
 
     const holdingProfit = totalCurrentValue.minus(totalCost);
-    const totalProfit = holdingProfit.plus(totalSellProfit).plus(totalDividendCash).plus(totalDividendReinvest);
+    // 分红再投资的份额已计入持仓市值（成本不变），不再重复相加
+    const totalProfit = holdingProfit.plus(totalSellProfit).plus(totalDividendCash);
     const totalProfitRate = totalInvested.isZero() ? new Decimal(0) : totalProfit.dividedBy(totalInvested).times(100);
 
     // 获取本月盈亏

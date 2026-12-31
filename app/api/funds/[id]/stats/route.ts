@@ -77,17 +77,10 @@ export async function GET(
       totalCost = new Decimal(0);
     }
 
-    // 计算历史总投入（所有买入交易的金额总和 + 分红再投资）
+    // 计算历史总投入（所有买入交易的金额总和）；分红再投资是收益转份额，不算新增投入
     let totalInvested = new Decimal(0);
     fund.transactions.forEach((tx) => {
-      const amount = new Decimal(tx.amount);
-      if (tx.type === "BUY") {
-        // 买入：累加投入
-        totalInvested = totalInvested.plus(amount);
-      } else if (tx.type === "DIVIDEND" && tx.dividendReinvest) {
-        // 分红再投资：也算投入（收益再投入）
-        totalInvested = totalInvested.plus(amount);
-      }
+      if (tx.type === "BUY") totalInvested = totalInvested.plus(new Decimal(tx.amount));
     });
 
     // 转换为 float，并处理负数零问题
@@ -116,15 +109,14 @@ export async function GET(
       holdingProfitRate =
         holdingCost > 0 ? (holdingProfit / holdingCost) * 100 : 0; // 持仓收益率
 
-      // 累计收益 = 持仓收益 + 卖出收益 + 现金分红 + 再投资分红
+      // 累计收益 = 持仓收益 + 卖出收益 + 现金分红
+      // 分红再投资的份额已计入持仓市值（成本不变），不再重复相加
       totalProfit =
         holdingProfit +
         parseFloat(totalSellProfit.toString()) +
-        parseFloat(totalDividendCash.toString()) +
-        parseFloat(totalDividendReinvest.toString());
+        parseFloat(totalDividendCash.toString());
 
-      // 累计收益率 = 累计收益 / 历史总投入
-      // 历史总投入 = 所有买入交易的金额总和 + 分红再投资金额
+      // 累计收益率 = 累计收益 / 历史总投入（所有买入金额）
       const totalInvestedFloat = parseFloat(totalInvested.toString());
       totalProfitRate =
         totalInvestedFloat > 0 ? (totalProfit / totalInvestedFloat) * 100 : 0;

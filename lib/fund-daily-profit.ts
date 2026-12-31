@@ -72,10 +72,10 @@ export function calcFundSnapshot(
       : new Decimal(0);
 
   const holdingProfit = holdingValue.minus(holdingCost);
+  // 分红再投资的份额已计入持仓市值（成本不变），不再重复相加
   const cumulativeProfit = holdingProfit
     .plus(sellProfit)
-    .plus(dividendCash)
-    .plus(dividendReinvest);
+    .plus(dividendCash);
 
   return { holdingShares, holdingCost, holdingValue, totalInvested, cumulativeProfit };
 }

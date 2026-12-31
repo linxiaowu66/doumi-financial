@@ -3,12 +3,19 @@ import prisma from "@/lib/prisma";
 import { Decimal } from "@prisma/client/runtime/library";
 import dayjs from "dayjs";
 import { getAuthenticatedUserId } from "@/lib/auth-scope";
+import { flowProfit, type HealthTransaction } from "@/lib/portfolio-health";
+
+const shanghaiDay = (date: Date) => new Date(date.getTime() + 8 * 3600000).toISOString().slice(0, 10);
 
 // GET - 获取Dashboard汇总统计（所有投资方向）
 export async function GET() {
   try {
     const userId = await getAuthenticatedUserId();
     if (!userId) return NextResponse.json({ error: "未登录" }, { status: 401 });
+    const today = shanghaiDay(new Date());
+    const yearStart = `${today.slice(0, 4)}-01-01`;
+    const monthStart = `${today.slice(0, 7)}-01`;
+    const navFrom = shanghaiDay(new Date(new Date(`${yearStart}T00:00:00+08:00`).getTime() - 20 * 86400000));
     // 获取所有投资方向
     const directions = await prisma.investmentDirection.findMany({
       where: { userId },
@@ -18,10 +25,15 @@ export async function GET() {
             transactions: {
               orderBy: { date: "asc" },
             },
+            netWorthHistory: { where: { date: { gte: navFrom, lt: monthStart } }, orderBy: { date: "asc" }, select: { date: true, netWorth: true } },
           },
         },
       },
     });
+    // 今年 / 本月盈亏按现金流口径：期末市值 + 卖出到账 + 现金分红 − 期初市值 − 买入，
+    // 只依赖交易记录和期初净值，不受每日记录缺失、基金跨方向转移的影响
+    let yearProfit = new Decimal(0);
+    let monthProfit = new Decimal(0);
 
     // 初始化总计数据
     let totalProfit = new Decimal(0); // 累计总收益
@@ -47,6 +59,7 @@ export async function GET() {
       let directionCost = new Decimal(0);
       let directionHoldingProfit = new Decimal(0);
       let directionInvested = new Decimal(0);
+      let directionMonthProfit = 0;
 
       // 遍历该投资方向下的每只基金
       for (const fund of direction.funds) {
@@ -108,12 +121,26 @@ export async function GET() {
         const fundHoldingProfit = fundCurrentValue.minus(fundCost);
 
         // 累计该基金的总收益
+        // 分红再投资的份额已计入持仓市值（成本不变），不再重复相加
         const fundTotalProfit = fundHoldingProfit
           .plus(fundSellProfit)
-          .plus(fundDividendCash)
-          .plus(fundDividendReinvest);
+          .plus(fundDividendCash);
 
         directionProfit = directionProfit.plus(fundTotalProfit);
+
+        const flowTxs: HealthTransaction[] = fund.transactions.map((tx) => ({
+          type: tx.type, date: shanghaiDay(tx.date), amount: Number(tx.amount), shares: Number(tx.shares), price: Number(tx.price), fee: Number(tx.fee), dividendReinvest: tx.dividendReinvest,
+        }));
+        const endNav = fund.latestNetWorth ? Number(fund.latestNetWorth) : null;
+        const navBefore = (day: string) => {
+          const row = fund.netWorthHistory.filter((item) => item.date < day).at(-1);
+          return row ? Number(row.netWorth) : null;
+        };
+        const fundYear = flowProfit(flowTxs, { from: yearStart, startNav: navBefore(yearStart), endNav }).profit ?? 0;
+        const fundMonth = flowProfit(flowTxs, { from: monthStart, startNav: navBefore(monthStart), endNav }).profit ?? 0;
+        yearProfit = yearProfit.plus(fundYear);
+        monthProfit = monthProfit.plus(fundMonth);
+        directionMonthProfit += fundMonth;
         directionCurrentValue = directionCurrentValue.plus(fundCurrentValue);
         directionCost = directionCost.plus(fundCost);
         directionHoldingProfit = directionHoldingProfit.plus(fundHoldingProfit);
@@ -124,7 +151,7 @@ export async function GET() {
         totalProfitRate: directionInvested.isZero()
           ? "0.00"
           : directionProfit.dividedBy(directionInvested).times(100).toFixed(2),
-        monthProfit: "0.00",
+        monthProfit: directionMonthProfit.toFixed(2),
         yesterdayProfit: "0.00",
       };
 
@@ -136,6 +163,7 @@ export async function GET() {
     // 获取昨日盈亏（从DirectionDailyProfit表查询最近一个交易日的数据）
     // 获取最近的记录
     const latestRecords = await prisma.directionDailyProfit.findMany({
+      where: { direction: { userId } },
       orderBy: {
         date: "desc",
       },
@@ -187,40 +215,6 @@ export async function GET() {
         }
       }
     }
-
-    // 计算本月和今年盈亏
-    const firstDayOfYear = dayjs().startOf("year").toDate();
-    const firstDayOfMonth = dayjs().startOf("month").toDate();
-
-    const yearRecords = await prisma.directionDailyProfit.findMany({
-      where: {
-        date: { gte: firstDayOfYear },
-      },
-    });
-
-    let yearProfit = new Decimal(0);
-    let monthProfit = new Decimal(0);
-
-    yearRecords.forEach((record) => {
-      const profit = new Decimal(record.dailyProfit.toString());
-      yearProfit = yearProfit.plus(profit);
-
-      // 注意：由于存储的是计算日期（即通常表示前一天的盈亏），
-      // 但为了简单汇总，只要日历日期在本月内即可（这可能包含上个月最后一天的盈亏，取决于计算时间）
-      // 为保证准确，可以简单地按记录的 date 字段聚合
-      if (
-        dayjs(record.date).isAfter(dayjs(firstDayOfMonth).subtract(1, "second"))
-      ) {
-        monthProfit = monthProfit.plus(profit);
-        if (directionStatsMap[record.directionId]) {
-          directionStatsMap[record.directionId].monthProfit = new Decimal(
-            directionStatsMap[record.directionId].monthProfit,
-          )
-            .plus(profit)
-            .toFixed(2);
-        }
-      }
-    });
 
     // 计算盈亏率
     // 累计盈亏率 = 累计盈亏 / 历史总投入 × 100%
