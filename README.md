@@ -707,4 +707,4 @@ pm2 reload doumi-financial
 
 ## 📄 许可证
 
-MIT
+本项目基于 [GNU Affero General Public License v3.0](./LICENSE)（AGPL-3.0）开源。修改本项目并通过网络对外提供服务时，须以相同许可证公开修改后的源代码。
