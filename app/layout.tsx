@@ -14,8 +14,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "豆米理财 - 个人投资管理系统",
-  description: "基于 Next.js 16 + Prisma 6 + Ant Design 6 的个人投资管理系统",
+  title: "豆米理财 - 开源家庭资产策略平台",
+  description: "把家庭成员的基金、证券和现金汇成一本账，按目标配置、现金安全垫和纪律化规则生成分批计划。开源、自部署。",
 };
 
 export default function RootLayout({

@@ -5,6 +5,8 @@ import { Card, Form, Input, Button, message, Tabs } from "antd";
 import { LockOutlined, MailOutlined, UserOutlined } from "@ant-design/icons";
 import { signIn } from "next-auth/react";
 import { useRouter, useSearchParams } from "next/navigation";
+import Link from "next/link";
+import { SITE } from "@/lib/site";
 
 function AuthPageContent() {
   const router = useRouter();
@@ -85,20 +87,19 @@ function AuthPageContent() {
   };
 
   return (
-    <div
-      style={{
-        minHeight: "100vh",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        background: "linear-gradient(135deg, #667eea 0%, #764ba2 100%)",
-        padding: "16px 8px",
-      }}
-    >
-      <Card className="auth-card">
+    <div className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-[#060a14] px-3 py-10">
+      <div className="pointer-events-none absolute inset-0" aria-hidden>
+        <div className="absolute inset-0 bg-[radial-gradient(ellipse_70%_50%_at_50%_0%,rgba(56,189,248,0.18),transparent_60%)]" />
+        <div className="absolute inset-0 bg-[radial-gradient(ellipse_40%_35%_at_85%_90%,rgba(251,191,36,0.12),transparent_60%)]" />
+      </div>
+      <Link href="/" className="relative mb-6 flex items-center gap-3">
+        <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-amber-200 via-amber-400 to-amber-600 text-lg font-bold text-[#1a1203] shadow-lg shadow-amber-500/20">豆</span>
+        <span className="text-xl font-semibold text-white">{SITE.name}</span>
+      </Link>
+      <Card className="auth-card relative">
         <div style={{ textAlign: "center", marginBottom: 24 }}>
-          <h1>💰 豆米理财</h1>
-          <p>个人投资管理系统</p>
+          <h1>欢迎回来</h1>
+          <p>登录家庭资产策略平台</p>
         </div>
 
         <Tabs
@@ -210,6 +211,12 @@ function AuthPageContent() {
           ]}
         />
       </Card>
+      <div className="relative mt-6 flex flex-wrap justify-center gap-x-5 gap-y-2 text-xs text-slate-500">
+        <Link href="/" className="!text-slate-500 transition hover:!text-slate-200">返回首页</Link>
+        {SITE.authorLinks.map((link) => (
+          <a key={link.href} href={link.href} target="_blank" rel="noopener noreferrer" className="!text-slate-500 transition hover:!text-slate-200">{link.label}</a>
+        ))}
+      </div>
     </div>
   );
 }

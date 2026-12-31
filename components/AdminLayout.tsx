@@ -178,7 +178,25 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
             : "1px solid rgba(255, 255, 255, 0.1)",
         }}
       >
-        {collapsed && !isMobile ? "💰" : "💰 豆米理财"}
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
+          <span
+            style={{
+              width: 30,
+              height: 30,
+              borderRadius: 9,
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              background: "linear-gradient(135deg, #fde68a, #f59e0b 55%, #d97706)",
+              color: "#1a1203",
+              fontSize: 15,
+              fontWeight: 700,
+            }}
+          >
+            豆
+          </span>
+          {(!collapsed || isMobile) && <span>豆米理财</span>}
+        </span>
       </div>
       <Menu
         theme={isMobile ? "light" : "dark"}
@@ -275,7 +293,7 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
           >
             <Space>
               {!isMobile && (
-                <span style={{ color: "#666" }}>个人投资管理系统</span>
+                <span style={{ color: "#666" }}>家庭资产策略平台</span>
               )}
               <Dropdown menu={{ items: userMenuItems }} placement="bottomRight">
                 <Button type="text" style={{ height: 40, padding: "0 12px" }}>

@@ -1,718 +1,356 @@
 "use client";
 
 import Link from "next/link";
-import { Button, Layout, Typography, Space, Row, Col } from "antd";
 import {
-  RocketOutlined,
+  AimOutlined,
+  AlertOutlined,
+  ArrowRightOutlined,
+  BookOutlined,
+  CheckCircleFilled,
+  ExperimentOutlined,
+  GithubOutlined,
+  GlobalOutlined,
   LineChartOutlined,
-  SafetyCertificateOutlined,
-  LoginOutlined,
-  ArrowUpOutlined,
-  PlusOutlined,
-  DollarOutlined,
-  FundOutlined,
+  LockOutlined,
+  PieChartOutlined,
   RobotOutlined,
-  WarningOutlined,
-  FallOutlined,
-  ClockCircleOutlined,
+  SafetyCertificateOutlined,
+  SyncOutlined,
+  TeamOutlined,
 } from "@ant-design/icons";
+import { SITE } from "@/lib/site";
 
-// 模拟仪表盘组件 - 仿照实际 Dashboard UI
-const MockDashboard = () => {
-  const yesterday = new Date();
-  yesterday.setDate(yesterday.getDate() - 1);
-  const dateStr = yesterday.toISOString().slice(0, 10);
+/* ---------- 示例数据：全部为占位成员和示例金额 ---------- */
 
+const allocation = [
+  { label: "权益", current: 46.2, target: 40, color: "#60a5fa" },
+  { label: "固收", current: 24.8, target: 30, color: "#34d399" },
+  { label: "黄金", current: 4.1, target: 5, color: "#fbbf24" },
+  { label: "现金流", current: 24.9, target: 25, color: "#a78bfa" },
+];
+
+const planItems = [
+  { tag: "再平衡", tone: "emerald", title: "固收低配 5.2 个百分点", detail: "在 成员A 的「稳健组合」分批买入 ¥12,000，使用其可动用现金" },
+  { tag: "止损", tone: "rose", title: "示例主题基金跌破成本 15%", detail: "刚跌破止损线，建议减仓 50%；跳过即视为本轮继续持有" },
+  { tag: "护栏", tone: "amber", title: "现金安全垫检查通过", detail: "可动用现金（不含个人养老金）高于安全垫，允许新增买入" },
+];
+
+const toneClass: Record<string, string> = {
+  emerald: "bg-emerald-400/10 text-emerald-300 ring-emerald-400/30",
+  rose: "bg-rose-400/10 text-rose-300 ring-rose-400/30",
+  amber: "bg-amber-400/10 text-amber-200 ring-amber-400/30",
+};
+
+const steps = [
+  { icon: <AimOutlined />, title: "定政策", desc: "设定权益、固收、黄金、现金的目标比例，允许偏离、现金安全垫和卫星仓位上限。" },
+  { icon: <TeamOutlined />, title: "看全家", desc: "把每位成员的基金账户、证券账户、且慢组合、余额宝和养老金汇成一本账，按市值看真实配置。" },
+  { icon: <SyncOutlined />, title: "出计划", desc: "偏离超过允许带时，在指定的再平衡基金上按缺口分批买卖；注明在谁的账户、用谁的现金。" },
+  { icon: <LineChartOutlined />, title: "做复盘", desc: "组合体检、收益来源和政策基准对比，看清今年的收益来自配置还是选基择时。" },
+];
+
+const features = [
+  { icon: <PieChartOutlined />, title: "家庭资产再平衡", desc: "按市值缺口的 25% 分批执行，进入允许带后继续补到目标附近，避免长期停在边缘。" },
+  { icon: <SafetyCertificateOutlined />, title: "现金安全垫优先", desc: "个人养老金等锁定资金不计入应急金；安全垫不足时自动暂停新增买入。" },
+  { icon: <AlertOutlined />, title: "纪律化趋势退出", desc: "趋势破坏不论盈亏都减仓，止损只在刚跌破时提醒一次，选择持有后不再反复打扰。" },
+  { icon: <ExperimentOutlined />, title: "复权净值与回测", desc: "自动补齐约 5 年历史净值并按分红复权，均线、回撤和组合回测才有统计意义。" },
+  { icon: <LineChartOutlined />, title: "组合体检", desc: "按当前持仓回看近一年回撤与波动，列出贡献最多和拖累最多的基金。" },
+  { icon: <RobotOutlined />, title: "AI 策略分析", desc: "使用你自己配置的模型与密钥，在浏览器端生成组合分析，结果仅供参考。" },
+];
+
+const principles = [
+  { title: "规则先于观点", desc: "买卖由事先定好的规则触发，而不是由当天的情绪触发。" },
+  { title: "不自动下单", desc: "系统只生成计划和理由，是否执行、执行多少由你决定。" },
+  { title: "数据归你所有", desc: "开源自部署，数据只存在你自己的数据库里。" },
+];
+
+/* ---------- 页面组件 ---------- */
+
+function StrategyPanel() {
   return (
-    <div className="relative rounded-xl bg-gray-50 dark:bg-[#141414] shadow-2xl border border-gray-200 dark:border-gray-800 overflow-hidden select-none transform transition-transform duration-500 hover:scale-[1.02] text-left font-sans">
-      {/* Window Header */}
-      <div className="bg-white dark:bg-[#1f1f1f] border-b border-gray-200 dark:border-gray-800 px-4 py-3 flex items-center gap-2">
-        <div className="w-3 h-3 rounded-full bg-[#ff4d4f]" />
-        <div className="w-3 h-3 rounded-full bg-[#ffc53d]" />
-        <div className="w-3 h-3 rounded-full bg-[#52c41a]" />
-        <div className="ml-4 px-3 py-1 bg-gray-100 dark:bg-gray-800 rounded-md text-xs text-gray-500 dark:text-gray-400 font-mono flex-1 text-center truncate">
-          doumi-financial.com/dashboard
-        </div>
-      </div>
-
-      {/* Dashboard Content */}
-      <div className="p-6 bg-[#f5f5f5] dark:bg-black min-h-[400px]">
-        {/* Header */}
-        <div className="flex justify-between items-center mb-6">
-          <h1 className="text-xl font-medium text-black dark:text-white flex items-center gap-2 m-0">
-            <DollarOutlined /> 投资概览
-          </h1>
-            <Space size="small">
-              <Button size="small" icon={<RobotOutlined />}>AI 策略分析</Button>
-              <Button
-                type="primary"
-                size="small"
-                icon={<ArrowUpOutlined rotate={45} />}
-              >
-                更新所有净值
-              </Button>
-            </Space>
+    <div className="relative">
+      <div className="absolute -inset-6 rounded-[32px] bg-gradient-to-br from-amber-300/20 via-sky-400/10 to-violet-500/20 blur-3xl" aria-hidden />
+      <div className="relative rounded-3xl border border-white/10 bg-[#0b1222]/90 p-5 shadow-2xl shadow-black/40 backdrop-blur sm:p-6">
+        <div className="mb-5 flex items-center justify-between gap-3">
+          <div>
+            <div className="text-xs tracking-[0.2em] text-amber-200/70">HOUSEHOLD POLICY</div>
+            <div className="mt-1 text-lg font-semibold text-white">家庭资产配置</div>
+          </div>
+          <span className="whitespace-nowrap rounded-full bg-white/5 px-3 py-1 text-xs text-slate-300 ring-1 ring-white/10">示例数据</span>
         </div>
 
-        {/* Stats Row 1 */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-          {[
-            {
-              title: "投资方向",
-              val: "4",
-              suffix: "个",
-              icon: <FundOutlined />,
-              color: "#1890ff",
-            },
-            {
-              title: "管理基金",
-              val: "12",
-              suffix: "只",
-              icon: <LineChartOutlined />,
-              color: "#52c41a",
-            },
-            {
-              title: "预期投入",
-              val: "500,000",
-              prefix: "¥",
-              color: "#faad14",
-            },
-            {
-              title: "实际投入",
-              val: "215,800",
-              prefix: "¥",
-              color: "#722ed1",
-            },
-          ].map((item, i) => (
-            <div
-              key={i}
-              className="bg-white dark:bg-[#1f1f1f] p-4 rounded-lg border border-gray-200 dark:border-gray-800 shadow-sm"
-            >
-              <div className="text-gray-500 dark:text-gray-400 text-sm mb-1">
-                {item.title}
+        <div className="space-y-4">
+          {allocation.map((item) => (
+            <div key={item.label}>
+              <div className="mb-1.5 flex items-baseline justify-between text-sm">
+                <span className="text-slate-200">{item.label}</span>
+                <span className="text-slate-400">
+                  <span className="font-medium text-white">{item.current.toFixed(1)}%</span> / 目标 {item.target}%
+                </span>
               </div>
-              <div
-                className="text-2xl font-medium"
-                style={{ color: item.color }}
-              >
-                {item.prefix && (
-                  <span className="text-lg mr-1">{item.prefix}</span>
-                )}
-                {item.icon && <span className="text-lg mr-2">{item.icon}</span>}
-                {item.val}
-                {item.suffix && (
-                  <span className="text-sm ml-1 text-gray-500">
-                    {item.suffix}
-                  </span>
-                )}
+              <div className="relative h-2 rounded-full bg-white/5">
+                <div className="h-2 rounded-full" style={{ width: `${item.current * 2}%`, background: item.color }} />
+                <div className="absolute -top-1 h-4 w-0.5 rounded bg-white/70" style={{ left: `${item.target * 2}%` }} aria-hidden />
               </div>
             </div>
           ))}
         </div>
 
-        {/* Stats Row 2 (Profit) */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
-          <div className="bg-white dark:bg-[#1f1f1f] p-6 rounded-lg border border-gray-200 dark:border-gray-800 shadow-sm">
-            <div className="text-gray-500 dark:text-gray-400 text-sm mb-2">
-              昨日盈亏{" "}
-              <span className="ml-2 text-xs text-gray-400">{dateStr}</span>
+        <div className="mt-6 grid grid-cols-2 gap-3">
+          {[{ name: "成员A", share: 54, tilt: "偏权益" }, { name: "成员B", share: 46, tilt: "偏固收" }].map((member) => (
+            <div key={member.name} className="rounded-2xl border border-white/10 bg-white/[0.03] p-3">
+              <div className="text-xs text-slate-400">{member.name}</div>
+              <div className="mt-1 text-base font-semibold text-white">{member.share}%</div>
+              <div className="text-xs text-slate-500">占家庭资产 · {member.tilt}</div>
             </div>
-            <div className="flex items-baseline gap-2">
-              <span className="text-[#cf1322] text-3xl font-bold">
-                +1,240.50
-              </span>
-              <span className="text-gray-500 dark:text-gray-400">(+0.58%)</span>
-            </div>
-          </div>
-          <div className="bg-white dark:bg-[#1f1f1f] p-6 rounded-lg border border-gray-200 dark:border-gray-800 shadow-sm">
-            <div className="text-gray-500 dark:text-gray-400 text-sm mb-2">
-              累计盈亏
-            </div>
-            <div className="flex items-baseline gap-2">
-              <span className="text-[#cf1322] text-3xl font-bold">
-                +32,850.20
-              </span>
-              <span className="text-gray-500 dark:text-gray-400">
-                (+15.22%)
-              </span>
-            </div>
-          </div>
+          ))}
         </div>
 
-        {/* List Preview */}
-        <div className="bg-white dark:bg-[#1f1f1f] rounded-lg border border-gray-200 dark:border-gray-800 shadow-sm p-0 overflow-hidden">
-          <div className="px-6 py-4 border-b border-gray-200 dark:border-gray-800 font-medium flex justify-between">
-            <span>投资方向列表</span>
-            <Button type="primary" size="small" icon={<PlusOutlined />}>
-              管理投资方向
-            </Button>
+        <div className="mt-6">
+          <div className="mb-3 flex items-center justify-between">
+            <span className="text-sm font-medium text-white">今日家庭投资计划</span>
+            <span className="text-xs text-emerald-300">可按计划执行</span>
           </div>
-          <div className="p-4 grid grid-cols-1 md:grid-cols-3 gap-4">
-            {/* Direction Card 1 */}
-            <div className="border border-gray-200 dark:border-gray-800 rounded p-4 hover:shadow-md transition-shadow cursor-pointer">
-              <div className="flex items-center gap-2 mb-4 font-medium text-base">
-                <FundOutlined /> 养老金账户
-              </div>
-              <div className="flex justify-between mb-2">
-                <div>
-                  <div className="text-xs text-gray-500">预期投入</div>
-                  <div className="text-base font-medium">¥200,000</div>
+          <div className="space-y-2.5">
+            {planItems.map((item) => (
+              <div key={item.title} className="rounded-2xl border border-white/5 bg-white/[0.03] p-3">
+                <div className="flex items-center gap-2">
+                  <span className={`shrink-0 rounded-md px-2 py-0.5 text-[11px] ring-1 ${toneClass[item.tone]}`}>{item.tag}</span>
+                  <span className="min-w-0 text-sm text-slate-100">{item.title}</span>
                 </div>
-                <div>
-                  <div className="text-xs text-gray-500">实际投入</div>
-                  <div className="text-base font-medium">¥85,000</div>
-                </div>
+                <div className="mt-1.5 text-xs leading-5 text-slate-400">{item.detail}</div>
               </div>
-              <div className="w-full bg-gray-100 rounded-full h-1.5 mb-2">
-                <div
-                  className="bg-[#1890ff] h-1.5 rounded-full"
-                  style={{ width: "42.5%" }}
-                ></div>
-              </div>
-              <div className="text-xs text-gray-400">4 只基金</div>
-            </div>
-            {/* Direction Card 2 */}
-            <div className="border border-gray-200 dark:border-gray-800 rounded p-4 hover:shadow-md transition-shadow cursor-pointer">
-              <div className="flex items-center gap-2 mb-4 font-medium text-base">
-                <FundOutlined /> 子女教育
-              </div>
-              <div className="flex justify-between mb-2">
-                <div>
-                  <div className="text-xs text-gray-500">预期投入</div>
-                  <div className="text-base font-medium">¥300,000</div>
-                </div>
-                <div>
-                  <div className="text-xs text-gray-500">实际投入</div>
-                  <div className="text-base font-medium">¥130,800</div>
-                </div>
-              </div>
-              <div className="w-full bg-gray-100 rounded-full h-1.5 mb-2">
-                <div
-                  className="bg-[#1890ff] h-1.5 rounded-full"
-                  style={{ width: "43.6%" }}
-                ></div>
-              </div>
-              <div className="text-xs text-gray-400">8 只基金</div>
-            </div>
-            {/* Direction Card 3 */}
-            <div className="border border-gray-200 dark:border-gray-800 rounded p-4 border-dashed flex flex-col items-center justify-center text-gray-400 min-h-[140px]">
-              <PlusOutlined className="text-2xl mb-2" />
-              <span>创建新方向</span>
-            </div>
+            ))}
           </div>
         </div>
       </div>
     </div>
   );
-};
+}
 
-// 模拟资产分布组件 - 仿照实际 Card UI
-const MockAllocationCard = () => (
-  <div className="bg-white dark:bg-[#1f1f1f] rounded-lg shadow-xl border border-gray-200 dark:border-gray-800 p-6 w-full max-w-md mx-auto transform rotate-[-2deg] hover:rotate-0 transition-transform duration-300 font-sans text-left">
-    <h3 className="text-base font-medium mb-6 text-black dark:text-white border-l-4 border-[#1890ff] pl-3">
-      资产分布
-    </h3>
-    <div className="space-y-6">
-      {[
-        {
-          name: "养老金账户",
-          val: "¥ 85,000",
-          percent: 42.5,
-          color: "#1890ff",
-        },
-        { name: "子女教育", val: "¥ 130,800", percent: 65.4, color: "#52c41a" },
-      ].map((item) => (
-        <div key={item.name}>
-          <div className="flex justify-between items-end mb-2">
-            <span className="text-gray-600 dark:text-gray-300 font-medium">
-              {item.name}
-            </span>
-            <span className="text-gray-900 dark:text-gray-100 font-bold">
-              {item.val}
-            </span>
-          </div>
-          <div className="flex items-center gap-3">
-            <div className="w-full bg-gray-100 dark:bg-gray-700 rounded-full h-2">
-              <div
-                className="h-2 rounded-full"
-                style={{
-                  width: `${item.percent}%`,
-                  backgroundColor: item.color,
-                }}
-              ></div>
-            </div>
-            <span className="text-xs text-gray-400 w-12 text-right">
-              {item.percent}%
-            </span>
-          </div>
-        </div>
-      ))}
-      <div className="pt-4 mt-2 border-t border-gray-100 dark:border-gray-700">
-        <div className="flex justify-between items-center text-gray-500">
-          <span>总资产</span>
-          <span className="text-xl font-bold text-black dark:text-white">
-            ¥ 215,800
-          </span>
-        </div>
-      </div>
+function SectionTitle({ eyebrow, title, desc }: { eyebrow: string; title: string; desc?: string }) {
+  return (
+    <div className="mx-auto mb-12 max-w-2xl text-center">
+      <div className="text-xs font-medium tracking-[0.3em] text-amber-200/80">{eyebrow}</div>
+      <h2 className="mt-3 text-3xl font-semibold tracking-tight text-white sm:text-4xl">{title}</h2>
+      {desc && <p className="mt-4 text-base leading-7 text-slate-400">{desc}</p>}
     </div>
-  </div>
-);
+  );
+}
 
-// 模拟基金详情组件 - 仿照实际 List/Table UI
-const MockFundCard = () => (
-  <div className="bg-white dark:bg-[#1f1f1f] rounded-lg shadow-xl border border-gray-200 dark:border-gray-800 w-full max-w-md mx-auto overflow-hidden transform rotate-[2deg] hover:rotate-0 transition-transform duration-300 font-sans text-left">
-    <div className="px-6 py-4 border-b border-gray-200 dark:border-gray-800 flex justify-between items-center bg-gray-50 dark:bg-[#141414]">
-      <div>
-        <div className="font-medium text-base text-gray-900 dark:text-gray-100">
-          招商中证白酒
-        </div>
-        <div className="text-xs text-gray-500 mt-1">161725</div>
-      </div>
-      <div className="text-right">
-        <div className="text-[#cf1322] font-bold text-lg">+2.45%</div>
-        <div className="text-xs text-gray-400">2026-02-27</div>
-      </div>
-    </div>
-    <div className="p-6">
-      <div className="grid grid-cols-2 gap-y-6 gap-x-4">
-        <div>
-          <div className="text-xs text-gray-500 mb-1">持有金额</div>
-          <div className="text-base font-medium">¥ 12,580.00</div>
-        </div>
-        <div>
-          <div className="text-xs text-gray-500 mb-1">持有收益</div>
-          <div className="text-base font-medium text-[#cf1322]">+1,205.40</div>
-        </div>
-        <div>
-          <div className="text-xs text-gray-500 mb-1">持仓成本</div>
-          <div className="text-base font-medium">0.8542</div>
-        </div>
-        <div>
-          <div className="text-xs text-gray-500 mb-1">最新净值</div>
-          <div className="text-base font-medium">0.9856</div>
-        </div>
-      </div>
-
-      <div className="mt-6 p-3 bg-[#fff1f0] dark:bg-[#2a1215] border border-[#ffa39e] dark:border-[#58181c] rounded text-sm flex items-start gap-2">
-        <SafetyCertificateOutlined className="text-[#cf1322] mt-0.5" />
-        <div>
-          <div className="font-medium text-[#cf1322]">止盈提醒</div>
-          <div className="text-xs text-[#cf1322] opacity-80 mt-0.5">
-            当前收益率 15.2%，已超过目标 15%
-          </div>
-        </div>
-      </div>
-    </div>
-    <div className="px-6 py-3 border-t border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-[#141414] flex justify-between">
-      <Button size="small">交易记录</Button>
-      <Button type="primary" size="small" danger>
-        卖出
-      </Button>
-    </div>
-  </div>
-);
-
-const MockAlertsCard = () => (
-  <div className="bg-white dark:bg-[#1f1f1f] rounded-lg shadow-xl border border-gray-200 dark:border-gray-800 p-6 w-full max-w-xl mx-auto transform rotate-[-1deg] hover:rotate-0 transition-transform duration-300 font-sans text-left">
-    <div className="flex items-center justify-between mb-5">
-      <h3 className="text-base font-medium text-gray-900 dark:text-gray-100 flex items-center gap-2 m-0">
-        <WarningOutlined className="text-amber-500" /> 资产预警概要
-      </h3>
-      <span className="text-xs text-gray-400">今日监控</span>
-    </div>
-    <div className="space-y-3">
-      <div className="rounded-lg border border-amber-200 bg-amber-50 dark:bg-amber-900/20 dark:border-amber-800 px-4 py-3">
-        <div className="flex items-center gap-2 text-amber-700 dark:text-amber-300 font-medium text-sm">
-          <FallOutlined /> 价格下跌预警
-        </div>
-        <div className="mt-2 text-xs text-gray-600 dark:text-gray-300">
-          纳斯达克100ETF 相比最近买入价格下跌 3.2%（阈值 3%）
-        </div>
-      </div>
-      <div className="rounded-lg border border-yellow-200 bg-yellow-50 dark:bg-yellow-900/20 dark:border-yellow-800 px-4 py-3">
-        <div className="flex items-center gap-2 text-yellow-700 dark:text-yellow-300 font-medium text-sm">
-          <RobotOutlined /> 止盈策略提醒
-        </div>
-        <div className="mt-2 text-xs text-gray-600 dark:text-gray-300">
-          半导体主题基金收益率 12.6%，较高点回撤 3.4%，建议关注分批止盈
-        </div>
-      </div>
-      <div className="rounded-lg border border-blue-200 bg-blue-50 dark:bg-blue-900/20 dark:border-blue-800 px-4 py-3">
-        <div className="flex items-center gap-2 text-blue-700 dark:text-blue-300 font-medium text-sm">
-          <ClockCircleOutlined /> 分类长期未买入
-        </div>
-        <div className="mt-2 text-xs text-gray-600 dark:text-gray-300">
-          养老金账户 · 黄金分类已 35 天未买入
-        </div>
-      </div>
-    </div>
-  </div>
-);
-
-const MockStrategyReport = () => (
-  <div className="bg-white dark:bg-[#1f1f1f] rounded-lg shadow-xl border border-gray-200 dark:border-gray-800 p-6 w-full max-w-xl mx-auto transform rotate-[1deg] hover:rotate-0 transition-transform duration-300 font-sans text-left">
-    <div className="flex items-center justify-between border-b border-gray-100 dark:border-gray-700 pb-4 mb-4">
-      <div className="flex items-center gap-2 font-medium text-gray-900 dark:text-gray-100">
-        <RobotOutlined className="text-purple-500" /> 今日 AI 策略分析
-      </div>
-      <span className="text-xs text-gray-400">基于当前持仓与预警</span>
-    </div>
-    <div className="space-y-4 text-sm">
-      <div>
-        <div className="text-xs text-gray-400 mb-1">组合结论</div>
-        <div className="text-gray-700 dark:text-gray-200 leading-6">
-          当前组合整体收益良好，但科技主题仓位集中。建议优先处理已触发回撤止盈规则的资产，保留部分仓位参与后续行情。
-        </div>
-      </div>
-      <div className="grid grid-cols-3 gap-2">
-        <div className="rounded bg-green-50 dark:bg-green-900/20 p-3 text-center">
-          <div className="text-xs text-gray-500">继续持有</div>
-          <div className="text-green-600 font-medium mt-1">4 只</div>
-        </div>
-        <div className="rounded bg-amber-50 dark:bg-amber-900/20 p-3 text-center">
-          <div className="text-xs text-gray-500">分批止盈</div>
-          <div className="text-amber-600 font-medium mt-1">2 只</div>
-        </div>
-        <div className="rounded bg-blue-50 dark:bg-blue-900/20 p-3 text-center">
-          <div className="text-xs text-gray-500">暂缓加仓</div>
-          <div className="text-blue-600 font-medium mt-1">1 只</div>
-        </div>
-      </div>
-      <div className="rounded-lg bg-purple-50 dark:bg-purple-900/20 px-4 py-3 text-gray-700 dark:text-gray-200 leading-6">
-        <span className="font-medium text-purple-700 dark:text-purple-300">行动建议：</span>
-        半导体基金建议先落袋 50% 仓位；宽基继续持有并观察；债券基金不因短期波动频繁交易。
-      </div>
-      <div className="text-xs text-gray-400 border-t border-gray-100 dark:border-gray-700 pt-3">
-        仅供投资决策参考 · AI 根据系统资产数据和规则预警生成，不预测最高点
-      </div>
-    </div>
-  </div>
-);
+function ExternalLink({ href, children, className = "" }: { href: string; children: React.ReactNode; className?: string }) {
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer" className={className}>
+      {children}
+    </a>
+  );
+}
 
 export default function LandingPage() {
+  const year = new Date().getFullYear();
   return (
-    <Layout className="min-h-screen bg-transparent">
-      {/* Background with gradient */}
-      <div className="fixed inset-0 -z-10 h-full w-full bg-white dark:bg-black overflow-hidden">
-        <div className="absolute bottom-0 left-0 right-0 top-0 bg-[linear-gradient(to_right,#4f4f4f2e_1px,transparent_1px),linear-gradient(to_bottom,#4f4f4f2e_1px,transparent_1px)] bg-[size:14px_24px] [mask-image:radial-gradient(ellipse_60%_50%_at_50%_0%,#000_70%,transparent_100%)]"></div>
-        {/* Blue Blob */}
-        <div className="absolute left-[-10%] top-[-10%] -z-10 h-[500px] w-[500px] rounded-full bg-blue-400 opacity-20 blur-[120px] dark:bg-blue-900 animate-pulse"></div>
-        {/* Purple Blob */}
-        <div
-          className="absolute right-[-10%] bottom-[-10%] -z-10 h-[500px] w-[500px] rounded-full bg-purple-400 opacity-20 blur-[120px] dark:bg-purple-900 animate-pulse"
-          style={{ animationDelay: "2s" }}
-        ></div>
+    <div className="relative min-h-screen overflow-x-hidden bg-[#060a14] text-slate-200 antialiased">
+      {/* 背景 */}
+      <div className="pointer-events-none fixed inset-0" aria-hidden>
+        <div className="absolute inset-0 bg-[radial-gradient(ellipse_80%_60%_at_50%_-10%,rgba(56,189,248,0.16),transparent_60%)]" />
+        <div className="absolute inset-0 bg-[radial-gradient(ellipse_50%_40%_at_90%_10%,rgba(251,191,36,0.10),transparent_60%)]" />
+        <div className="absolute inset-0 bg-[linear-gradient(to_right,rgba(255,255,255,0.03)_1px,transparent_1px),linear-gradient(to_bottom,rgba(255,255,255,0.03)_1px,transparent_1px)] bg-[size:56px_56px] [mask-image:radial-gradient(ellipse_70%_60%_at_50%_0%,#000_40%,transparent_100%)]" />
       </div>
 
-      <Layout.Header className="flex items-center justify-between bg-transparent px-6 md:px-12 backdrop-blur-md sticky top-0 z-50 border-b border-gray-100/10">
-        <div className="flex items-center">
-          <div className="h-8 w-8 bg-blue-600 rounded-lg flex items-center justify-center mr-3 shadow-lg shadow-blue-500/30">
-            <span className="text-white font-bold text-xl">D</span>
+      {/* 顶部导航 */}
+      <header className="sticky top-0 z-50 border-b border-white/5 bg-[#060a14]/70 backdrop-blur-xl">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-5 sm:px-8">
+          <Link href="/" className="flex items-center gap-3">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-amber-200 via-amber-400 to-amber-600 text-base font-bold text-[#1a1203] shadow-lg shadow-amber-500/20">豆</span>
+            <span className="leading-tight">
+              <span className="block text-base font-semibold text-white">{SITE.name}</span>
+              <span className="hidden text-[11px] tracking-[0.2em] text-slate-500 sm:block">{SITE.englishName.toUpperCase()}</span>
+            </span>
+          </Link>
+          <nav className="hidden items-center gap-8 text-sm text-slate-400 md:flex">
+            <a href="#strategy" className="!text-slate-400 transition hover:!text-white">家庭策略</a>
+            <a href="#features" className="!text-slate-400 transition hover:!text-white">核心能力</a>
+            <a href="#deploy" className="!text-slate-400 transition hover:!text-white">开源部署</a>
+            {SITE.authorLinks.map((link) => (
+              <ExternalLink key={link.href} href={link.href} className="!text-slate-400 transition hover:!text-white">{link.label}</ExternalLink>
+            ))}
+          </nav>
+          <div className="flex items-center gap-2">
+            <ExternalLink href={SITE.repoUrl} className="flex h-9 w-9 items-center justify-center rounded-full text-lg !text-slate-300 ring-1 ring-white/10 transition hover:!text-white hover:ring-white/30">
+              <GithubOutlined aria-label="GitHub" />
+            </ExternalLink>
+            <Link href="/auth/signin" className="rounded-full !bg-white px-4 py-2 text-sm font-medium !text-[#060a14] transition hover:!bg-amber-100">
+              登录
+            </Link>
           </div>
-          <span className="text-xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-blue-600 to-cyan-500 dark:from-blue-400 dark:to-cyan-300">
-            豆米理财
-          </span>
         </div>
-        <Link href="/auth/signin">
-          <Button
-            type="primary"
-            icon={<LoginOutlined />}
-            shape="round"
-            size="large"
-          >
-            登录
-          </Button>
-        </Link>
-      </Layout.Header>
+      </header>
 
-      <Layout.Content className="px-6 md:px-12 py-12 md:py-20">
-        <div className="max-w-7xl mx-auto">
-          {/* Hero Section */}
-          <div className="text-center mb-16 animate-fade-in-up">
-            <div className="inline-block px-4 py-1.5 mb-6 text-sm font-semibold tracking-wider text-blue-600 uppercase bg-blue-50 rounded-full dark:bg-blue-900/30 dark:text-blue-400 border border-blue-100 dark:border-blue-800">
-              全新一代个人财富管理系统
+      <main className="relative">
+        {/* Hero */}
+        <section className="mx-auto grid max-w-7xl items-center gap-14 px-5 pb-20 pt-14 sm:px-8 lg:grid-cols-[1.05fr_0.95fr] lg:pt-24">
+          <div>
+            <div className="inline-flex items-center gap-2 rounded-full border border-amber-200/20 bg-amber-200/5 px-3 py-1 text-xs text-amber-100">
+              <span className="h-1.5 w-1.5 rounded-full bg-amber-300" />
+              开源 · 自部署 · 家庭资产策略平台
             </div>
-            <Typography.Title
-              level={1}
-              className="!text-5xl md:!text-7xl !mb-6 !font-extrabold tracking-tight"
-            >
-              掌握财富 <br className="md:hidden" />
-              <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-600 via-purple-600 to-cyan-500">
-                智绘未来
-              </span>
-            </Typography.Title>
-            <Typography.Paragraph className="text-lg md:text-xl text-gray-500 dark:text-gray-400 max-w-2xl mx-auto mb-10 leading-relaxed">
-              豆米理财帮助您轻松追踪基金收益、管理投资组合，让每一分收益都清晰可见。
-              简单、高效、安全，您的私人财富管家。
-            </Typography.Paragraph>
-            <Space size="large" direction="vertical" className="mb-16 w-full">
-              <Space size="large">
-                <Link href="/auth/signin">
-                  <Button
-                    type="primary"
-                    size="large"
-                    shape="round"
-                    className="h-12 px-8 text-lg shadow-xl shadow-blue-500/20"
-                  >
-                    立即登录
-                  </Button>
-                </Link>
-                <Link
-                  href="https://github.com/linxiaowu66/doumi-financial"
-                  target="_blank"
-                >
-                  <Button
-                    size="large"
-                    shape="round"
-                    className="h-12 px-8 text-lg"
-                  >
-                    了解更多
-                  </Button>
-                </Link>
-              </Space>
-              <Typography.Text type="secondary" className="block mt-4">
-                * 如需体验，请联系官方作者
-              </Typography.Text>
-            </Space>
-
-            {/* Mock Dashboard Preview */}
-            <div className="relative mx-auto max-w-5xl perspective-1000">
-              <div className="transform rotate-x-12 hover:rotate-x-0 transition-all duration-700 ease-out shadow-2xl rounded-xl">
-                <MockDashboard />
-              </div>
-              {/* Reflection/Glow Effect */}
-              <div className="absolute -inset-4 bg-gradient-to-r from-blue-500 to-purple-500 rounded-xl opacity-20 blur-2xl -z-10"></div>
-            </div>
-          </div>
-
-          {/* Features Grid */}
-          <Row gutter={[32, 32]} className="mb-24 mt-32">
-            <Col xs={24} md={6}>
-              <div className="group p-8 bg-white dark:bg-gray-900 rounded-3xl border border-gray-100 dark:border-gray-800 hover:shadow-2xl hover:shadow-blue-500/10 transition-all duration-300 hover:-translate-y-1 h-full">
-                <div className="h-14 w-14 bg-blue-50 dark:bg-blue-900/20 rounded-2xl flex items-center justify-center mb-6 text-blue-600 dark:text-blue-400 text-2xl group-hover:scale-110 transition-transform">
-                  <LineChartOutlined />
-                </div>
-                <Typography.Title level={4} className="!mb-4">
-                  收益追踪
-                </Typography.Title>
-                <Typography.Text className="text-gray-500 dark:text-gray-400 block leading-7">
-                  实时更新基金净值，自动计算持有收益与收益率。支持多维度图表分析，让您的每一笔投资回报都一目了然。
-                </Typography.Text>
-              </div>
-            </Col>
-            <Col xs={24} md={6}>
-              <div className="group p-8 bg-white dark:bg-gray-900 rounded-3xl border border-gray-100 dark:border-gray-800 hover:shadow-2xl hover:shadow-purple-500/10 transition-all duration-300 hover:-translate-y-1 h-full">
-                <div className="h-14 w-14 bg-purple-50 dark:bg-purple-900/20 rounded-2xl flex items-center justify-center mb-6 text-purple-600 dark:text-purple-400 text-2xl group-hover:scale-110 transition-transform">
-                  <RocketOutlined />
-                </div>
-                <Typography.Title level={4} className="!mb-4">
-                  智能管理
-                </Typography.Title>
-                <Typography.Text className="text-gray-500 dark:text-gray-400 block leading-7">
-                  支持自定义投资方向，灵活配置资产组合。自动化的定投提醒与目标止盈功能，助您科学决策，稳健增值。
-                </Typography.Text>
-              </div>
-            </Col>
-            <Col xs={24} md={6}>
-              <div className="group p-8 bg-white dark:bg-gray-900 rounded-3xl border border-gray-100 dark:border-gray-800 hover:shadow-2xl hover:shadow-cyan-500/10 transition-all duration-300 hover:-translate-y-1 h-full">
-                <div className="h-14 w-14 bg-cyan-50 dark:bg-cyan-900/20 rounded-2xl flex items-center justify-center mb-6 text-cyan-600 dark:text-cyan-400 text-2xl group-hover:scale-110 transition-transform">
-                  <SafetyCertificateOutlined />
-                </div>
-                <Typography.Title level={4} className="!mb-4">
-                  安全私密
-                </Typography.Title>
-                <Typography.Text className="text-gray-500 dark:text-gray-400 block leading-7">
-                  数据本地化部署，完全掌控自己的财务数据。基于 Next.js 与 Prisma
-                  构建，安全可靠，不仅好用，更放心。
-                </Typography.Text>
-              </div>
-            </Col>
-            <Col xs={24} md={6}>
-              <div className="group p-8 bg-white dark:bg-gray-900 rounded-3xl border border-gray-100 dark:border-gray-800 hover:shadow-2xl hover:shadow-amber-500/10 transition-all duration-300 hover:-translate-y-1 h-full">
-                <div className="h-14 w-14 bg-amber-50 dark:bg-amber-900/20 rounded-2xl flex items-center justify-center mb-6 text-amber-600 dark:text-amber-400 text-2xl group-hover:scale-110 transition-transform">
-                  <RobotOutlined />
-                </div>
-                <Typography.Title level={4} className="!mb-4">
-                  AI 策略分析
-                </Typography.Title>
-                <Typography.Text className="text-gray-500 dark:text-gray-400 block leading-7">
-                  结合持仓、收益和止盈预警生成策略报告。支持 ChatGPT、Claude、Gemini 及自定义 Base URL，分析在浏览器中完成。
-                </Typography.Text>
-              </div>
-            </Col>
-          </Row>
-
-          {/* Deep Dive Section */}
-          <div className="mb-24 space-y-32">
-            {/* Feature 1: Asset Allocation */}
-            <div className="flex flex-col md:flex-row items-center gap-12 md:gap-24">
-              <div className="w-full md:w-1/2 order-2 md:order-1 relative">
-                <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[120%] h-[120%] bg-blue-500/10 rounded-full blur-3xl -z-10"></div>
-                <MockAllocationCard />
-              </div>
-              <div className="w-full md:w-1/2 order-1 md:order-2">
-                <div className="inline-block px-3 py-1 mb-4 text-xs font-semibold tracking-wider text-purple-600 uppercase bg-purple-50 rounded-full dark:bg-purple-900/30 dark:text-purple-400">
-                  资产配置
-                </div>
-                <Typography.Title level={2} className="!mb-6">
-                  多维度资产规划 <br />
-                  <span className="text-blue-600">灵活掌控投资方向</span>
-                </Typography.Title>
-                <Typography.Paragraph className="text-lg text-gray-500 dark:text-gray-400 leading-relaxed mb-6">
-                  不仅仅是记账，豆米理财帮助您建立科学的资产配置体系。您可以自定义多个投资方向（如：养老金、子女教育、短期理财），并为每个方向设定目标金额和持仓比例。
-                </Typography.Paragraph>
-                <ul className="space-y-3 text-gray-600 dark:text-gray-400">
-                  <li className="flex items-center gap-3">
-                    <div className="w-2 h-2 rounded-full bg-blue-500" />
-                    <span>自定义投资组合与策略</span>
-                  </li>
-                  <li className="flex items-center gap-3">
-                    <div className="w-2 h-2 rounded-full bg-purple-500" />
-                    <span>实时监控持仓比例偏离度</span>
-                  </li>
-                  <li className="flex items-center gap-3">
-                    <div className="w-2 h-2 rounded-full bg-cyan-500" />
-                    <span>智能计算补仓金额建议</span>
-                  </li>
-                </ul>
-              </div>
-            </div>
-
-            {/* Feature 2: Fund Details */}
-            <div className="flex flex-col md:flex-row items-center gap-12 md:gap-24">
-              <div className="w-full md:w-1/2">
-                <div className="inline-block px-3 py-1 mb-4 text-xs font-semibold tracking-wider text-green-600 uppercase bg-green-50 rounded-full dark:bg-green-900/30 dark:text-green-400">
-                  深度分析
-                </div>
-                <Typography.Title level={2} className="!mb-6">
-                  透视每一笔交易 <br />
-                  <span className="text-green-600">告别糊涂账</span>
-                </Typography.Title>
-                <Typography.Paragraph className="text-lg text-gray-500 dark:text-gray-400 leading-relaxed mb-6">
-                  自动同步基金净值，精准计算每一次买入、卖出、分红后的持有成本。系统会自动识别长期持有的“僵尸”基金，并提供智能的止盈止损提醒，助您在大起大落的市场中保持理性。
-                </Typography.Paragraph>
-                <ul className="space-y-3 text-gray-600 dark:text-gray-400">
-                  <li className="flex items-center gap-3">
-                    <div className="w-2 h-2 rounded-full bg-green-500" />
-                    <span>精准的复权净值与收益计算</span>
-                  </li>
-                  <li className="flex items-center gap-3">
-                    <div className="w-2 h-2 rounded-full bg-red-500" />
-                    <span>按基金配置的止盈与涨跌预警</span>
-                  </li>
-                  <li className="flex items-center gap-3">
-                    <div className="w-2 h-2 rounded-full bg-yellow-500" />
-                    <span>完整的交易历史复盘</span>
-                  </li>
-                  <li className="flex items-center gap-3">
-                    <div className="w-2 h-2 rounded-full bg-amber-500" />
-                    <span>AI 辅助生成每日策略建议</span>
-                  </li>
-                </ul>
-              </div>
-              <div className="w-full md:w-1/2 relative">
-                <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[120%] h-[120%] bg-green-500/10 rounded-full blur-3xl -z-10"></div>
-                <MockFundCard />
-              </div>
-            </div>
-
-            {/* Feature 3: Alerts */}
-            <div className="flex flex-col md:flex-row items-center gap-12 md:gap-24">
-              <div className="w-full md:w-1/2 order-2 md:order-1 relative">
-                <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[120%] h-[120%] bg-amber-500/10 rounded-full blur-3xl -z-10"></div>
-                <MockAlertsCard />
-              </div>
-              <div className="w-full md:w-1/2 order-1 md:order-2">
-                <div className="inline-block px-3 py-1 mb-4 text-xs font-semibold tracking-wider text-amber-600 uppercase bg-amber-50 rounded-full dark:bg-amber-900/30 dark:text-amber-400">
-                  风险提醒
-                </div>
-                <Typography.Title level={2} className="!mb-6">
-                  及时发现关键变化 <br />
-                  <span className="text-amber-600">把止盈计划落到实处</span>
-                </Typography.Title>
-                <Typography.Paragraph className="text-lg text-gray-500 dark:text-gray-400 leading-relaxed mb-6">
-                  资产预警概要集中展示价格变化、止盈回撤、分类仓位和待确认交易。每只基金都可以独立设置阈值，帮助您减少情绪化操作。
-                </Typography.Paragraph>
-                <ul className="space-y-3 text-gray-600 dark:text-gray-400">
-                  <li className="flex items-center gap-3">
-                    <div className="w-2 h-2 rounded-full bg-amber-500" />
-                    <span>基金级别自定义预警比例</span>
-                  </li>
-                  <li className="flex items-center gap-3">
-                    <div className="w-2 h-2 rounded-full bg-yellow-500" />
-                    <span>收益达到目标后跟踪高点回撤</span>
-                  </li>
-                  <li className="flex items-center gap-3">
-                    <div className="w-2 h-2 rounded-full bg-blue-500" />
-                    <span>所有提醒集中在投资概览查看</span>
-                  </li>
-                </ul>
-              </div>
-            </div>
-
-            {/* Feature 4: AI Strategy */}
-            <div className="flex flex-col md:flex-row items-center gap-12 md:gap-24">
-              <div className="w-full md:w-1/2">
-                <div className="inline-block px-3 py-1 mb-4 text-xs font-semibold tracking-wider text-purple-600 uppercase bg-purple-50 rounded-full dark:bg-purple-900/30 dark:text-purple-400">
-                  AI 决策辅助
-                </div>
-                <Typography.Title level={2} className="!mb-6">
-                  从单只资产分析 <br />
-                  <span className="text-purple-600">升级到组合策略建议</span>
-                </Typography.Title>
-                <Typography.Paragraph className="text-lg text-gray-500 dark:text-gray-400 leading-relaxed mb-6">
-                  AI 不只告诉您某只基金涨跌了多少，还会把全部投资方向、仓位分布、收益表现和规则预警放在一起分析，给出有优先级的行动建议。
-                </Typography.Paragraph>
-                <ul className="space-y-3 text-gray-600 dark:text-gray-400">
-                  <li className="flex items-center gap-3">
-                    <div className="w-2 h-2 rounded-full bg-purple-500" />
-                    <span>组合级别识别集中度和止盈机会</span>
-                  </li>
-                  <li className="flex items-center gap-3">
-                    <div className="w-2 h-2 rounded-full bg-indigo-500" />
-                    <span>按继续持有、观察、止盈、暂缓加仓分类</span>
-                  </li>
-                  <li className="flex items-center gap-3">
-                    <div className="w-2 h-2 rounded-full bg-pink-500" />
-                    <span>支持 ChatGPT、Claude、Gemini 和自定义模型网关</span>
-                  </li>
-                </ul>
-              </div>
-              <div className="w-full md:w-1/2 relative">
-                <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[120%] h-[120%] bg-purple-500/10 rounded-full blur-3xl -z-10"></div>
-                <MockStrategyReport />
-              </div>
-            </div>
-          </div>
-
-          {/* Bottom CTA */}
-          <div className="text-center py-12 md:py-24 border-t border-gray-100 dark:border-gray-800">
-            <Typography.Title level={2} className="!mb-6">
-              准备好开启财富之旅了吗？
-            </Typography.Title>
-            <Space direction="vertical" size="middle">
-              <Link href="/auth/signin">
-                <Button
-                  type="primary"
-                  size="large"
-                  shape="round"
-                  className="h-14 px-10 text-xl font-medium shadow-lg shadow-blue-500/30"
-                >
-                  立即登录
-                </Button>
+            <h1 className="mt-6 text-[clamp(2.25rem,6vw,4.25rem)] font-semibold leading-[1.1] tracking-tight text-white">
+              让全家的钱，
+              <br />
+              <span className="bg-gradient-to-r from-amber-100 via-amber-300 to-amber-500 bg-clip-text text-transparent">按同一套策略运转</span>
+            </h1>
+            <p className="mt-6 max-w-xl text-base leading-8 text-slate-400 sm:text-lg">
+              把每位家庭成员的基金、证券、且慢组合和现金汇成一本账，按目标配置、现金安全垫和纪律化规则，每天给出清楚的分批计划与理由。
+            </p>
+            <div className="mt-9 flex flex-wrap items-center gap-3">
+              <Link href="/auth/signin" className="group inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-amber-200 to-amber-400 px-6 py-3 text-sm font-semibold !text-[#1a1203] shadow-lg shadow-amber-500/20 transition hover:brightness-105">
+                进入平台 <ArrowRightOutlined className="transition group-hover:translate-x-0.5" />
               </Link>
-              <Typography.Text type="secondary" className="block mt-2">
-                * 如需体验，请联系官方作者
-              </Typography.Text>
-            </Space>
+              <ExternalLink href={SITE.repoUrl} className="inline-flex items-center gap-2 rounded-full px-6 py-3 text-sm font-medium !text-white ring-1 ring-white/15 transition hover:bg-white/5">
+                <GithubOutlined /> 在 GitHub 部署
+              </ExternalLink>
+            </div>
+            <ul className="mt-10 grid gap-3 text-sm text-slate-400 sm:grid-cols-3">
+              {["数据只存你自己的库", "只出计划，不自动下单", "移动端随时查看"].map((text) => (
+                <li key={text} className="flex items-center gap-2">
+                  <CheckCircleFilled className="text-amber-300/80" /> {text}
+                </li>
+              ))}
+            </ul>
+          </div>
+          <StrategyPanel />
+        </section>
+
+        {/* 关键规则 */}
+        <section className="border-y border-white/5 bg-white/[0.02]">
+          <div className="mx-auto grid max-w-7xl grid-cols-2 gap-px px-5 sm:px-8 lg:grid-cols-4">
+            {[
+              { value: "4 大类", label: "家庭目标配置" },
+              { value: "25%", label: "按缺口分批再平衡" },
+              { value: "15%", label: "刚跌破才提醒的止损线" },
+              { value: "5 年", label: "复权历史净值" },
+            ].map((item) => (
+              <div key={item.label} className="py-8 text-center">
+                <div className="text-2xl font-semibold text-white sm:text-3xl">{item.value}</div>
+                <div className="mt-2 text-xs text-slate-500 sm:text-sm">{item.label}</div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* 家庭资产策略 */}
+        <section id="strategy" className="mx-auto max-w-7xl scroll-mt-20 px-5 py-24 sm:px-8">
+          <SectionTitle eyebrow="HOUSEHOLD STRATEGY" title="家庭资产策略，四步闭环" desc="先定边界，再看全貌，规则出计划，事后做复盘。每一步都有数字和理由，而不是感觉。" />
+          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+            {steps.map((step, index) => (
+              <div key={step.title} className="group relative rounded-3xl border border-white/10 bg-gradient-to-b from-white/[0.06] to-white/[0.01] p-6 transition hover:border-amber-200/30">
+                <div className="flex items-center justify-between">
+                  <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-amber-200/10 text-lg text-amber-200 ring-1 ring-amber-200/20">{step.icon}</span>
+                  <span className="text-4xl font-semibold text-white/5 transition group-hover:text-amber-200/20">0{index + 1}</span>
+                </div>
+                <h3 className="mt-6 text-lg font-semibold text-white">{step.title}</h3>
+                <p className="mt-3 text-sm leading-7 text-slate-400">{step.desc}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* 核心能力 */}
+        <section id="features" className="mx-auto max-w-7xl scroll-mt-20 px-5 pb-24 sm:px-8">
+          <SectionTitle eyebrow="CAPABILITIES" title="为长期的家庭财务而设计" />
+          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {features.map((feature) => (
+              <div key={feature.title} className="rounded-3xl border border-white/10 bg-[#0b1222]/70 p-6 transition hover:-translate-y-0.5 hover:border-sky-300/30">
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-300/10 text-sky-200 ring-1 ring-sky-300/20">{feature.icon}</span>
+                <h3 className="mt-5 text-base font-semibold text-white">{feature.title}</h3>
+                <p className="mt-2 text-sm leading-7 text-slate-400">{feature.desc}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* 决策原则 */}
+        <section className="mx-auto max-w-7xl px-5 pb-24 sm:px-8">
+          <div className="relative overflow-hidden rounded-[32px] border border-amber-200/15 bg-gradient-to-br from-amber-200/[0.08] via-transparent to-sky-400/[0.06] p-8 sm:p-12">
+            <div className="text-xs font-medium tracking-[0.3em] text-amber-200/80">PRINCIPLES</div>
+            <div className="mt-8 grid gap-8 md:grid-cols-3">
+              {principles.map((item) => (
+                <div key={item.title}>
+                  <div className="text-xl font-semibold text-white">{item.title}</div>
+                  <p className="mt-3 text-sm leading-7 text-slate-400">{item.desc}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* 开源部署 */}
+        <section id="deploy" className="mx-auto grid max-w-7xl scroll-mt-20 items-center gap-10 px-5 pb-24 sm:px-8 lg:grid-cols-2">
+          <div>
+            <div className="text-xs font-medium tracking-[0.3em] text-amber-200/80">OPEN SOURCE</div>
+            <h2 className="mt-3 text-3xl font-semibold tracking-tight text-white sm:text-4xl">自己部署，自己掌控</h2>
+            <p className="mt-4 text-base leading-7 text-slate-400">
+              基于 Next.js、Prisma 和 MySQL。家庭成员、账户、目标配置和 AI 密钥都在页面里配置，代码里没有任何写死的个人信息。
+            </p>
+            <div className="mt-6 flex flex-wrap gap-3 text-sm text-slate-400">
+              {[{ icon: <LockOutlined />, text: "数据库由你持有" }, { icon: <RobotOutlined />, text: "AI 使用你自己的密钥" }].map((item) => (
+                <span key={item.text} className="inline-flex items-center gap-2 rounded-full bg-white/5 px-3 py-1.5 ring-1 ring-white/10">{item.icon}{item.text}</span>
+              ))}
+            </div>
+            <ExternalLink href={SITE.repoUrl} className="mt-8 inline-flex items-center gap-2 rounded-full !bg-white px-6 py-3 text-sm font-semibold !text-[#060a14] transition hover:!bg-amber-100">
+              <GithubOutlined /> 查看源码与部署文档
+            </ExternalLink>
+          </div>
+          <div className="overflow-hidden rounded-3xl border border-white/10 bg-[#050813] shadow-2xl shadow-black/40">
+            <div className="flex items-center gap-2 border-b border-white/5 px-4 py-3">
+              <span className="h-2.5 w-2.5 rounded-full bg-rose-400/70" />
+              <span className="h-2.5 w-2.5 rounded-full bg-amber-300/70" />
+              <span className="h-2.5 w-2.5 rounded-full bg-emerald-400/70" />
+              <span className="ml-2 text-xs text-slate-500">deploy.sh</span>
+            </div>
+            <pre className="overflow-x-auto p-5 text-[13px] leading-7 text-slate-300">
+              <code>{`git clone ${SITE.repoUrl}.git
+cd doumi-financial
+cp .env.example .env   # 填写 DATABASE_URL 等配置
+pnpm install
+pnpm prisma migrate deploy
+pnpm build && pnpm start`}</code>
+            </pre>
+          </div>
+        </section>
+
+        {/* CTA */}
+        <section className="mx-auto max-w-7xl px-5 pb-24 sm:px-8">
+          <div className="rounded-[32px] border border-white/10 bg-[#0b1222]/80 px-6 py-14 text-center sm:px-12">
+            <h2 className="text-3xl font-semibold tracking-tight text-white sm:text-4xl">从今天开始，用规则管理家庭资产</h2>
+            <p className="mx-auto mt-4 max-w-xl text-sm leading-7 text-slate-400">平台输出的是决策参考，不构成投资建议；所有买卖都需要你自己确认和执行。</p>
+            <div className="mt-8 flex flex-wrap justify-center gap-3">
+              <Link href="/auth/signin" className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-amber-200 to-amber-400 px-7 py-3 text-sm font-semibold !text-[#1a1203] transition hover:brightness-105">
+                进入平台 <ArrowRightOutlined />
+              </Link>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      {/* 页脚 */}
+      <footer className="relative border-t border-white/5">
+        <div className="mx-auto flex max-w-7xl flex-col gap-6 px-5 py-10 text-sm text-slate-500 sm:px-8 md:flex-row md:items-center md:justify-between">
+          <div>
+            <div className="text-slate-300">{SITE.name} · {SITE.englishName}</div>
+            <div className="mt-1 text-xs">© {year} · 开源家庭资产策略平台 · 内容仅供参考，不构成投资建议</div>
+          </div>
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+            {SITE.authorLinks.map((link, index) => (
+              <ExternalLink key={link.href} href={link.href} className="inline-flex items-center gap-1.5 !text-slate-400 transition hover:!text-white">
+                {index === 0 ? <BookOutlined /> : <GlobalOutlined />} {link.label}
+              </ExternalLink>
+            ))}
+            <ExternalLink href={SITE.repoUrl} className="inline-flex items-center gap-1.5 !text-slate-400 transition hover:!text-white">
+              <GithubOutlined /> GitHub
+            </ExternalLink>
           </div>
         </div>
-      </Layout.Content>
-
-      <Layout.Footer className="text-center bg-transparent border-t border-gray-100 dark:border-gray-800 text-gray-400 py-8">
-        Doumi Financial ©{new Date().getFullYear()} Created by Linxiaowu
-      </Layout.Footer>
-    </Layout>
+      </footer>
+    </div>
   );
 }
