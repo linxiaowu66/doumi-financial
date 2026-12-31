@@ -4,6 +4,17 @@
 
 Doumi Financial is a Next.js 16 / React 19 / TypeScript application using Prisma and MySQL. UI text is primarily Chinese. API routes live under `app/api`; reusable business logic belongs in `lib`; Prisma schema and migrations live under `prisma`.
 
+## Open-source platform: no private data, no hard-coded personal configuration
+
+This repository is public and is meant to be deployed by anyone. Treat every tracked file, commit message, and PR as public.
+
+- Never write real personal data into tracked files, commit messages, or PR text: no real or nick names of household members, account or portfolio names from a real deployment, real balances, holdings, profit figures, emails, phone numbers, IPs, hostnames, API keys, tokens, or local paths.
+- This applies to code, comments, tests and fixtures, migrations (including data migrations), seed scripts, docs, README, OpenSpec artifacts, and screenshots.
+- When an example needs people or accounts, use neutral placeholders such as `成员A` / `成员B`, `示例账户`, and made-up round numbers. Do not reuse figures copied from a real database.
+- Platform behavior must come from configuration, not hard-coded values: household members, account names, fund codes, target allocations, thresholds, and provider credentials are entered through the UI, stored in the database, or read from environment variables. Generic defaults (for example a default target allocation) are fine; values tied to a specific family are not.
+- Data fixes for a specific deployment belong in untracked one-off scripts or manual SQL that is not committed. Do not commit migrations that reference real row names or IDs.
+- Before committing, scan the diff for private data. If any is found in already-pushed history, stop and tell the user; removing it requires a history rewrite and force-push, which must be explicitly approved.
+
 ## Think before coding
 
 - State assumptions when the request is ambiguous; do not silently choose a materially different behavior.
