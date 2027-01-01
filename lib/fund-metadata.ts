@@ -45,6 +45,8 @@ export async function fetchFundMetadata(code: string) {
   const purchase = parsePurchaseRestriction(html);
   const typeMatch = html.match(/类型：<a[^>]*>([^<]+)<\/a>/);
   const asOf = html.match(/报告期[：:]\s*([0-9]{4}-[0-9]{2}-[0-9]{2})/)?.[1] ?? null;
+  // 指数基金详情页：跟踪标的：</a>沪深300指数 | 年化跟踪误差…
+  const trackingIndexName = html.match(/跟踪标的[：:]\s*(?:<\/a>)?\s*([^|<]+?)\s*(?:\||<)/)?.[1]?.trim().slice(0, 80) || null;
   const holdings: Holding[] = [];
   const holdingPattern = /<a[^>]+title="([^"]+)"[^>]+>[^<]+<\/a>\s*<\/td>\s*<td[^>]*class="alignRight bold"[^>]*>([0-9.]+)%/g;
   for (const match of html.matchAll(holdingPattern)) {
@@ -73,5 +75,6 @@ export async function fetchFundMetadata(code: string) {
     purchaseLimit: purchase.dailyLimit,
     purchaseLimitAsOf: new Date(),
     purchaseLimitSource: "东方财富基金详情页",
+    trackingIndexName: trackingIndexName && trackingIndexName !== "--" ? trackingIndexName : null,
   };
 }

@@ -9,6 +9,7 @@ import {
   Radio,
   Row,
   Col,
+  Checkbox,
 } from "antd";
 import { FormInstance } from "antd/es/form";
 import { useEffect, useMemo, useState } from "react";
@@ -54,6 +55,7 @@ export default function FundModal({
   const [indices, setIndices] = useState<Array<{ indexCode: string; name: string; metric: string; percentile: number | null; date: string }>>([]);
   const fundName = Form.useWatch("name", form) as string | undefined;
   const valuationIndexCode = Form.useWatch("valuationIndexCode", form) as string | null | undefined;
+  const valuationIndexAuto = Form.useWatch("valuationIndexAuto", form) as boolean | undefined;
 
   useEffect(() => {
     if (!open || isStock || indices.length > 0) return;
@@ -63,11 +65,13 @@ export default function FundModal({
       .catch(() => undefined);
   }, [open, isStock, indices.length]);
 
+  const trackingIndexName = editingFund?.trackingIndexName ?? null;
   const suggestion = useMemo(() => {
-    if (!fundName || valuationIndexCode) return null;
+    // 已有跟踪标的时以自动匹配为准，不再按名称猜
+    if (!fundName || valuationIndexCode || editingFund?.trackingIndexName) return null;
     const code = suggestValuationIndex(fundName, indices);
     return indices.find((item) => item.indexCode === code) ?? null;
-  }, [fundName, valuationIndexCode, indices]);
+  }, [fundName, valuationIndexCode, indices, editingFund?.trackingIndexName]);
 
   return (
     <Modal
@@ -158,14 +162,28 @@ export default function FundModal({
             name="valuationIndexCode"
             normalize={(value) => value ?? null}
             tooltip="关联后按该指数的 PE/PB 历史百分位调节买卖节奏：低估加码、高估暂停常规买入、极高时分批减仓。主动基金、债基等不跟踪指数的基金不用关联。"
-            extra={suggestion ? (
+            extra={valuationIndexAuto ? (
+              <span>保存后按{trackingIndexName ? `跟踪标的「${trackingIndexName}」` : "跟踪标的"}重新自动匹配</span>
+            ) : editingFund && (valuationIndexCode ?? null) !== (editingFund.valuationIndexCode ?? null) ? (
+              <span>保存后记为手动设置，同步基金资料时不再自动更改</span>
+            ) : editingFund?.valuationIndexSource === "AUTO" ? (
+              <span>已按跟踪标的「{trackingIndexName}」自动关联</span>
+            ) : editingFund?.valuationIndexSource === "MANUAL" ? (
+              <span>
+                手动设置{trackingIndexName ? `（跟踪标的：${trackingIndexName}）` : ""}{" "}
+                <Button type="link" size="small" style={{ padding: 0 }} onClick={() => form.setFieldValue("valuationIndexAuto", true)}>恢复自动匹配</Button>
+              </span>
+            ) : trackingIndexName ? (
+              <span>跟踪标的「{trackingIndexName}」暂无对应的估值数据，可手动选择或保持不关联</span>
+            ) : suggestion ? (
               <span>
                 按基金名称推荐：{suggestion.name}{" "}
                 <Button type="link" size="small" style={{ padding: 0 }} onClick={() => form.setFieldValue("valuationIndexCode", suggestion.indexCode)}>使用</Button>
               </span>
-            ) : indices.length === 0 ? "暂无估值数据，可先在策略中枢同步指数估值" : undefined}
+            ) : indices.length === 0 ? "暂无估值数据，可先在策略中枢同步指数估值" : editingFund ? "基金资料中没有跟踪标的（多为主动或债券基金），一般不用关联" : "保存并同步基金资料后，指数基金会按跟踪标的自动关联"}
           >
             <Select
+              onChange={() => form.setFieldValue("valuationIndexAuto", false)}
               size="large"
               allowClear
               showSearch
@@ -176,6 +194,11 @@ export default function FundModal({
                 label: `${item.name}${item.percentile === null ? "" : ` · ${item.metric} 百分位 ${item.percentile.toFixed(0)}%`}`,
               }))}
             />
+          </Form.Item>
+        )}
+        {!isStock && (
+          <Form.Item name="valuationIndexAuto" valuePropName="checked" hidden>
+            <Checkbox />
           </Form.Item>
         )}
 

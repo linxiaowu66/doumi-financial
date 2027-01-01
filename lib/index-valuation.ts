@@ -116,6 +116,60 @@ export function suggestValuationIndex(fundName: string, indices: Array<{ indexCo
   return best?.code ?? null;
 }
 
+/** 估值数据源用简称的指数：键为清洗后的跟踪标的名称，值为估值数据源中的指数名称。 */
+const TRACKING_INDEX_ALIASES: Record<string, string> = {
+  上证科创板50成份: "科创50",
+  中证全指证券公司: "证券公司",
+  中证新能源汽车: "新能源车",
+  中证海外中国互联网50: "中概互联50",
+  中证海外中国互联网: "中国互联",
+  恒生中国企业: "国企指数",
+  纳斯达克100: "纳指100",
+  标准普尔500: "标普500",
+  中证全指可选消费: "全指可选",
+  中证全指医药卫生: "全指医药",
+  中证全指信息技术: "全指信息",
+  中证红利成长低波: "红利成长LV",
+  沪深300红利低波: "300红利LV",
+  沪深300价值: "300价值",
+  国证食品饮料行业: "国证食品",
+  国证房地产行业: "国证地产",
+  中证5G通信主题: "5G通讯",
+  中证科技龙头: "科技龙头",
+  中证锐联基本面50: "基本面50",
+};
+const INDEX_PROVIDER_PREFIX = /^(中证|国证|上证|深证)/;
+
+function cleanIndexName(name: string): string {
+  return name
+    .replace(/\s+/g, "")
+    .replace(/[（(](价格|全收益|人民币|美元|CNY|USD)[）)]/gi, "")
+    .replace(/(价格|全收益|收益率)$/g, "")
+    .replace(/低波动/g, "低波");
+}
+
+/**
+ * 按基金公开的跟踪标的匹配估值指数，只做整名比较（去掉"指数"等后缀、常见简称、指数公司前缀），
+ * 不做子串匹配，避免"恒生港股通红利低波动"误配到"红利低波"。匹配不到返回 null，交给用户决定。
+ */
+export function matchTrackingIndex<T extends { indexCode: string; name: string }>(trackingIndexName: string | null | undefined, indices: T[]): T | null {
+  if (!trackingIndexName) return null;
+  const byName = new Map<string, T>();
+  for (const index of indices) {
+    const name = cleanIndexName(index.name);
+    if (!byName.has(name)) byName.set(name, index);
+    const short = name.replace(/指数$/, "");
+    if (short.length >= 2 && !byName.has(short)) byName.set(short, index);
+  }
+  const raw = cleanIndexName(trackingIndexName);
+  const short = raw.replace(/指数$/, "");
+  const candidates = [raw, short, TRACKING_INDEX_ALIASES[short], short.replace(INDEX_PROVIDER_PREFIX, "")];
+  for (const candidate of candidates) {
+    if (candidate && candidate.length >= 2 && byName.has(candidate)) return byName.get(candidate)!;
+  }
+  return null;
+}
+
 const beijingDate = (timestamp: number) => new Date(timestamp + 8 * 3600000).toISOString().slice(0, 10);
 
 type DanjuanItem = { index_code?: string; name?: string; pe?: unknown; pb?: unknown; pe_percentile?: unknown; pb_percentile?: unknown; pb_flag?: boolean; eva_type?: string; ts?: number };

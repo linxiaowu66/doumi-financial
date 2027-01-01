@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { updateInvestmentDirectionActualAmount } from '@/lib/investment-direction';
 import { getAuthenticatedUserId } from '@/lib/auth-scope';
+import { matchTrackingIndex } from '@/lib/index-valuation';
+import { currentValuationProvider, latestIndexValuations } from '@/lib/sync-index-valuation';
 
 // GET - 获取基金详情
 export async function GET(
@@ -67,6 +69,7 @@ export async function PUT(
       takeProfitSellPercent,
       directionId,
       valuationIndexCode,
+      valuationIndexAuto,
     } = body;
 
     const optionalRules = { alertThreshold, takeProfitTrigger, takeProfitDrawdown, takeProfitSellPercent };
@@ -82,7 +85,7 @@ export async function PUT(
 
     const oldFund = await prisma.fund.findUnique({
       where: { id: fundId },
-      select: { directionId: true, direction: { select: { userId: true } } },
+      select: { directionId: true, valuationIndexCode: true, trackingIndexName: true, direction: { select: { userId: true } } },
     });
 
     if (!oldFund || oldFund.direction.userId !== userId) {
@@ -90,6 +93,15 @@ export async function PUT(
     }
     if (directionId !== undefined && !await prisma.investmentDirection.findFirst({ where: { id: parseInt(directionId), userId }, select: { id: true } })) {
       return NextResponse.json({ error: '目标投资方向不存在' }, { status: 404 });
+    }
+
+    // 估值指数：恢复自动时按跟踪标的立即匹配；用户改动（含清空）后记为手动，之后同步不再覆盖
+    let valuationLink: { valuationIndexCode: string | null; valuationIndexSource: string | null } | null = null;
+    if (valuationIndexAuto === true) {
+      const match = matchTrackingIndex(oldFund.trackingIndexName, await latestIndexValuations(await currentValuationProvider()));
+      valuationLink = { valuationIndexCode: match?.indexCode ?? null, valuationIndexSource: match ? 'AUTO' : null };
+    } else if (valuationIndexCode !== undefined && (valuationIndexCode || null) !== oldFund.valuationIndexCode) {
+      valuationLink = { valuationIndexCode: valuationIndexCode || null, valuationIndexSource: 'MANUAL' };
     }
 
     const fund = await prisma.fund.update({
@@ -109,7 +121,7 @@ export async function PUT(
         takeProfitDrawdown: takeProfitDrawdown === undefined ? undefined : Number(takeProfitDrawdown),
         takeProfitSellPercent: takeProfitSellPercent === undefined ? undefined : Number(takeProfitSellPercent),
         ...(directionId !== undefined && { directionId: parseInt(directionId) }),
-        ...(valuationIndexCode !== undefined && { valuationIndexCode: valuationIndexCode || null }),
+        ...(valuationLink ?? {}),
       },
     });
 

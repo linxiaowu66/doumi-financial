@@ -317,6 +317,8 @@ model Fund {
   purchaseLimitAsOf    DateTime? // 申购限制资料抓取时间
   purchaseLimitSource  String? // 申购限制资料来源
   valuationIndexCode   String?   @db.VarChar(40) // 关联的估值指数代码（来自估值数据源）
+  valuationIndexSource String?   @db.VarChar(10) // 估值指数关联来源：AUTO 按跟踪标的自动匹配、MANUAL 用户设置
+  trackingIndexName    String?   @db.VarChar(80) // 跟踪标的（基金详情页公开资料），非指数基金为空
 
   createdAt           DateTime                  @default(now())
   updatedAt           DateTime                  @updatedAt

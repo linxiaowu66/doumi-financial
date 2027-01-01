@@ -127,6 +127,8 @@ export async function POST(request: Request) {
         takeProfitDrawdown: Number(takeProfitDrawdown),
         takeProfitSellPercent: Number(takeProfitSellPercent),
         valuationIndexCode: valuationIndexCode || null,
+        // 新建时选了就是手动；未选的等基金资料同步后按跟踪标的自动匹配
+        valuationIndexSource: valuationIndexCode ? 'MANUAL' : null,
       },
       include: {
         direction: true,

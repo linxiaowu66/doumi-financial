@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buildFundSignalResult } from "./fund-signal-engine";
-import { fundValuationState, parseDanjuanValuations, sellZoneRun, suggestValuationIndex, valuationTier } from "./index-valuation";
+import { fundValuationState, matchTrackingIndex, parseDanjuanValuations, sellZoneRun, suggestValuationIndex, valuationTier } from "./index-valuation";
 import prisma from "./prisma";
 
 const thresholds = { low: 30, high: 70, sell: 90 };
@@ -81,4 +81,31 @@ test("信号引擎：低估加码、高估暂停、首次进入高位减仓区�
   assert.deepEqual(signals.map((item) => item.actionAmount), cases.map((item) => item.amount));
   assert.match(signals[1].reason, /低估加码 ×1\.5/);
   assert.match(signals[4].reason, /超过 14 天未更新/);
+});
+
+test("按跟踪标的整名匹配估值指数，不做子串匹配", () => {
+  const indices = [
+    { indexCode: "SH000300", name: "沪深300" }, { indexCode: "SH000922", name: "中证红利" }, { indexCode: "SH000015", name: "上证红利" },
+    { indexCode: "CSIH30269", name: "红利低波" }, { indexCode: "SZ399006", name: "创业板" }, { indexCode: "HKHSTECH", name: "恒生科技" },
+    { indexCode: "HKHSI", name: "恒生指数" }, { indexCode: "HKHSCEI", name: "国企指数" }, { indexCode: "SH000688", name: "科创50" },
+    { indexCode: "SH000978", name: "医药100" }, { indexCode: "NDX", name: "纳指100" }, { indexCode: "SP500", name: "标普500" }, { indexCode: "CSI930782", name: "500低波" },
+  ];
+  const code = (name: string) => matchTrackingIndex(name, indices)?.indexCode ?? null;
+  assert.equal(code("沪深300指数"), "SH000300");
+  assert.equal(code("中证红利指数"), "SH000922");
+  assert.equal(code("上证红利指数"), "SH000015");
+  assert.equal(code("中证红利低波动指数"), "CSIH30269");
+  assert.equal(code("创业板指数(价格)"), "SZ399006");
+  assert.equal(code("恒生科技指数"), "HKHSTECH");
+  assert.equal(code("恒生指数"), "HKHSI");
+  assert.equal(code("恒生中国企业指数"), "HKHSCEI");
+  assert.equal(code("上证科创板50成份指数"), "SH000688");
+  assert.equal(code("中证医药100指数"), "SH000978");
+  assert.equal(code("纳斯达克100指数"), "NDX");
+  assert.equal(code("标准普尔500指数"), "SP500");
+  assert.equal(code("中证500低波动指数"), "CSI930782");
+  assert.equal(code("恒生港股通红利低波动指数"), null);
+  assert.equal(code("标普中国A股大盘红利低波50指数"), null);
+  assert.equal(code("中证央企红利50指数"), null);
+  assert.equal(code(null), null);
 });

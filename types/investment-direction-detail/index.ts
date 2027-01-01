@@ -25,6 +25,8 @@ export interface Fund {
   takeProfitDrawdown?: number;
   takeProfitSellPercent?: number;
   valuationIndexCode?: string | null;
+  valuationIndexSource?: string | null;
+  trackingIndexName?: string | null;
   transactions?: Transaction[];
   _count?: {
     transactions: number;

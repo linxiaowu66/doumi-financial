@@ -126,9 +126,10 @@ export default function StrategyCenterPage() {
     try {
       const response = await fetch("/api/funds/sync-metadata", { method: "POST" });
       if (!response.ok) throw new Error("基金资料同步请求失败");
-      const { total, success } = await response.json();
-      if (success === total) message.success(`基金资料已更新 ${success} 条`);
-      else message.warning(`${total} 条基金资料中 ${total - success} 条同步失败，可重试`);
+      const { total, success, valuation } = await response.json();
+      const linkNote = valuation ? `；按跟踪标的自动关联估值 ${valuation.auto} 只${valuation.unmatched.length ? `，${valuation.unmatched.length} 只跟踪标的暂无估值数据` : ""}` : "";
+      if (success === total) message.success(`基金资料已更新 ${success} 条${linkNote}`);
+      else message.warning(`${total} 条基金资料中 ${total - success} 条同步失败，可重试${linkNote}`);
     } catch (error) {
       message.error(error instanceof Error ? error.message : "基金资料同步失败");
     } finally {
