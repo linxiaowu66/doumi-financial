@@ -1,6 +1,7 @@
 import prisma from "@/lib/prisma";
 import { Prisma } from "@/app/generated/prisma";
 import { isStockCode } from "@/lib/fund-price";
+import { fetchHkFundNavHistory, isHkMutualFund } from "@/lib/hk-fund-nav";
 
 export type NavItem = { date: string; unit: number; growthPct: number | null };
 export type AdjustedNavRow = { date: string; unit: number; adjusted: number };
@@ -15,6 +16,8 @@ const DIVIDEND_GAP = 0.002;
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export async function fetchFundNavHistory(code: string, pageSize = FULL_HISTORY_PAGE_SIZE): Promise<NavItem[]> {
+  // 香港互认基金的历史净值只用海外基金站（带基金代码可校验）
+  if (isHkMutualFund(code)) return fetchHkFundNavHistory(code, pageSize);
   const url = `https://fundmobapi.eastmoney.com/FundMNewApi/FundMNHisNetList?FCODE=${encodeURIComponent(code)}&pageIndex=1&pageSize=${pageSize}&plat=Android&appType=ttjj&product=EFund&Version=1&deviceid=123`;
   const response = await fetch(url, { cache: "no-store", headers: { "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 14_0 like Mac OS X) AppleWebKit/605.1.15" } });
   if (!response.ok) throw new Error(`历史净值接口返回 ${response.status}`);

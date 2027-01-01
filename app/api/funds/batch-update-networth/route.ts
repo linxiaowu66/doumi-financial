@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { isStockCode } from "@/lib/fund-price";
+import { fetchHkFundLatestNav, isHkMutualFund } from "@/lib/hk-fund-nav";
 import { getAuthenticatedUserId } from "@/lib/auth-scope";
 import { finishDataSyncRun, startDataSyncRun } from "@/lib/data-sync";
 
@@ -63,6 +64,17 @@ async function fetchFundNetWorth(code: string) {
     } catch (eastmoneyError) {
       // 如果东方财富API失败，继续尝试旧接口
       // 不记录错误，静默失败
+    }
+
+    // 香港互认基金：移动端接口不可用时改用海外基金站
+    if (isHkMutualFund(code)) {
+      try {
+        const hk = await fetchHkFundLatestNav(code);
+        if (hk) return { success: true, code, netWorth: hk.netWorth, netWorthDate: hk.netWorthDate };
+        return { success: false, code, error: "海外基金净值接口未返回数据" };
+      } catch (hkError) {
+        return { success: false, code, error: hkError instanceof Error ? hkError.message : "海外基金净值获取失败" };
+      }
     }
 
     // 备用方案：使用天天基金网的JSONP接口

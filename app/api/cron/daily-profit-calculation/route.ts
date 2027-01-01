@@ -4,6 +4,7 @@ import { saveFundDailyProfitToday } from "@/lib/fund-daily-profit";
 import { updateInvestmentDirectionActualAmount } from "@/lib/investment-direction";
 import prisma from "@/lib/prisma";
 import { isStockCode } from "@/lib/fund-price";
+import { fetchHkFundLatestNav, isHkMutualFund } from "@/lib/hk-fund-nav";
 import { isWorkday } from "@/lib/workday";
 import { detectRecentFundDividends } from "@/lib/fund-dividend";
 import { buildFundSignalResult } from "@/lib/fund-signal-engine";
@@ -65,6 +66,17 @@ async function fetchFundNetWorth(code: string) {
       }
     } catch (eastmoneyError) {
       // 静默失败，继续尝试备用接口
+    }
+
+    // 香港互认基金：移动端接口不可用时改用海外基金站
+    if (isHkMutualFund(code)) {
+      try {
+        const hk = await fetchHkFundLatestNav(code);
+        if (hk) return { success: true, code, netWorth: hk.netWorth, netWorthDate: hk.netWorthDate };
+        return { success: false, code, error: "海外基金净值接口未返回数据" };
+      } catch (hkError) {
+        return { success: false, code, error: hkError instanceof Error ? hkError.message : "海外基金净值获取失败" };
+      }
     }
 
     // 备用方案：使用天天基金网的JSONP接口

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { isStockCode } from "@/lib/fund-price";
+import { fetchHkFundLatestNav, isHkMutualFund } from "@/lib/hk-fund-nav";
 
 // GET - 获取基金实时净值
 // 优先使用东方财富移动端API，失败时回退到天天基金网接口
@@ -55,7 +56,8 @@ export async function GET(request: Request) {
         eastmoneyData.Datas.length > 0
       ) {
         const fund = eastmoneyData.Datas[0];
-        if (fund.NAV) {
+        // 上游偶尔返回其他基金的数据，代码不一致时不采用
+        if (fund.NAV && String(fund.FCODE) === code) {
           return NextResponse.json({
             code: fund.FCODE,
             name: fund.SHORTNAME || "",
@@ -72,6 +74,29 @@ export async function GET(request: Request) {
     } catch (eastmoneyError) {
       // 如果东方财富API失败，继续尝试旧接口
       console.log("东方财富API获取失败，尝试备用接口:", eastmoneyError);
+    }
+
+    // 香港互认基金：移动端接口不可用时改用海外基金站
+    if (isHkMutualFund(code)) {
+      try {
+        const hk = await fetchHkFundLatestNav(code);
+        if (hk) {
+          return NextResponse.json({
+            code,
+            name: "",
+            netWorth: hk.netWorth,
+            netWorthDate: hk.netWorthDate,
+            dayGrowth: hk.growthPct ?? "",
+            expectWorth: hk.netWorth,
+            expectGrowth: hk.growthPct ?? "",
+            updateTime: hk.netWorthDate,
+            accNetWorth: "",
+          });
+        }
+      } catch (hkError) {
+        console.log("海外基金净值获取失败:", hkError);
+      }
+      return NextResponse.json({ error: "获取香港互认基金净值失败，请稍后重试" }, { status: 502 });
     }
 
     // 备用方案：使用天天基金网的JSONP接口
@@ -113,6 +138,13 @@ export async function GET(request: Request) {
       return NextResponse.json(
         { error: "解析基金净值数据失败，请稍后重试" },
         { status: 500 },
+      );
+    }
+
+    if (fundData?.fundcode && String(fundData.fundcode) !== code) {
+      return NextResponse.json(
+        { error: `接口返回了其他基金（${fundData.fundcode}）的数据，未采用，请稍后重试` },
+        { status: 502 },
       );
     }
 

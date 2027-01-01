@@ -2,6 +2,7 @@ import prisma from "@/lib/prisma";
 import { Decimal } from "@prisma/client/runtime/library";
 import dayjs from "dayjs";
 import { isStockCode } from "@/lib/fund-price";
+import { fetchHkFundNavHistory, isHkMutualFund } from "@/lib/hk-fund-nav";
 
 /**
  * 计算投资方向在指定日期的盈亏数据
@@ -32,6 +33,11 @@ export async function fetchFundHistoryNetWorth(
           map[dateStr] = close;
         });
       }
+      return map;
+    }
+
+    if (isHkMutualFund(code)) {
+      for (const item of await fetchHkFundNavHistory(code, Math.max(days, 5))) map[item.date] = item.unit;
       return map;
     }
 

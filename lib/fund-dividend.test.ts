@@ -63,3 +63,18 @@ test("plans recent dividends with ex-date NAV shares and skips recorded or out-o
   assert.equal(plans[0].amount.toString(), "5.73");
   assert.equal(plans[0].shares?.toString(), "4.88");
 });
+
+
+test("record-date buys are not entitled and record-date sells still are", () => {
+  const base = { amount: new Decimal(0), price: new Decimal(1), fee: new Decimal(0), dividendReinvest: false };
+  const amount = calculateDividendAmount(
+    [
+      { ...base, type: "BUY", shares: new Decimal(1000), date: new Date("2026-04-01T00:00:00+08:00") },
+      { ...base, type: "SELL", shares: new Decimal(-400), date: new Date("2026-04-08T00:00:00+08:00") },
+      { ...base, type: "BUY", shares: new Decimal(500), date: new Date("2026-04-08T00:00:00+08:00") },
+    ],
+    "2026-04-08",
+    "0.01",
+  );
+  assert.equal(amount.toString(), "10");
+});

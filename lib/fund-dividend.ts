@@ -54,16 +54,17 @@ export function parseFundDividendPage(html: string): FundDividend[] {
   );
 }
 
+// 权益登记日当天申购的份额不享有分红、当天赎回的份额仍享有：只统计该日之前的交易
 function holdingShares(
   transactions: DividendTransaction[],
-  throughDate?: string,
+  beforeDate?: string,
 ): Decimal {
-  const cutoff = throughDate
-    ? new Date(`${throughDate}T23:59:59.999+08:00`).getTime()
+  const cutoff = beforeDate
+    ? new Date(`${beforeDate}T00:00:00+08:00`).getTime()
     : Infinity;
   const snapshot = calcFundSnapshot(
     transactions
-      .filter((transaction) => transaction.date.getTime() <= cutoff)
+      .filter((transaction) => transaction.date.getTime() < cutoff)
       .map((transaction) => ({
         ...transaction,
         amount: new Decimal(transaction.amount.toString()),

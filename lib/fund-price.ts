@@ -1,4 +1,5 @@
 import dayjs from "dayjs";
+import { fetchHkFundNavHistory, isHkMutualFund } from "@/lib/hk-fund-nav";
 
 interface HistoryDataItem {
   FSRQ?: string;
@@ -101,6 +102,17 @@ export async function getFundNetWorth(
         }
       }
       return null;
+    }
+
+    // 香港互认基金：使用海外基金站（带基金代码校验）
+    if (isHkMutualFund(code)) {
+      const items = await fetchHkFundNavHistory(code, pageSize);
+      const exact = items.find((item) => item.date === targetDateStr);
+      if (exact) return { code, date: exact.date, netWorth: exact.unit, matchType: "exact" };
+      const nearest = [...items].reverse().find((item) => item.date <= targetDateStr && targetDate.diff(dayjs(item.date), "day") <= 7);
+      return nearest
+        ? { code, date: nearest.date, requestedDate: targetDateStr, netWorth: nearest.unit, matchType: "nearest", message: `${targetDateStr} is non-trading day, using nearest ${nearest.date}` }
+        : null;
     }
 
     // East Money API
