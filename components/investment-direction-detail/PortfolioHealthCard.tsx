@@ -2,6 +2,7 @@
 
 import { Alert, Card, Col, Empty, Flex, Row, Segmented, Statistic, Tag, Typography } from "antd";
 import { useEffect, useState } from "react";
+import { formatAmount } from "@/lib/format";
 
 const { Text } = Typography;
 
@@ -16,7 +17,7 @@ type Health = {
   risk: { currentDrawdown: number; maxDrawdown: number; volatility: number; observations: number; coveredWeight: number; firstDate: string | null; lastDate: string | null } | null;
 };
 
-const money = (value: number) => `${value >= 0 ? "+" : "-"}¥${Math.abs(value).toLocaleString("zh-CN", { maximumFractionDigits: 0 })}`;
+const money = (value: number) => `${value >= 0 ? "+" : "-"}¥${formatAmount(Math.abs(value))}`;
 const profitColor = (value: number) => (value >= 0 ? "#cf1322" : "#3f8600");
 const statusTag: Record<CategoryRow["status"], { color: string; label: string }> = {
   OVER: { color: "red", label: "超配" },

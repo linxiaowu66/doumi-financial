@@ -11,6 +11,7 @@ import {
 import { PlusOutlined, DeleteOutlined } from "@ant-design/icons";
 import dayjs from "dayjs";
 import { PlannedPurchase } from "@/types/fund";
+import { formatAmount } from "@/lib/format";
 
 const { Text } = Typography;
 
@@ -87,7 +88,7 @@ export default function PlannedPurchaseList({
                         color: "#1890ff",
                       }}
                     >
-                      ¥{Number(plan.plannedAmount).toLocaleString()}
+                      ¥{formatAmount(plan.plannedAmount)}
                     </div>
                   </div>
                   <Popconfirm

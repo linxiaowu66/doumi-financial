@@ -8,6 +8,7 @@ import {
 } from "antd";
 import { FormInstance } from "antd/es/form";
 import { InvestmentDirection } from "@/types/investment-direction-detail";
+import { formatAmount } from "@/lib/format";
 
 const { Text } = Typography;
 
@@ -76,7 +77,7 @@ export default function TargetModal({
           form.getFieldValue("targetPercent") > 0 && (
             <Form.Item label="计算后的目标金额">
               <Text type="secondary">
-                预期投入：¥{Number(direction.expectedAmount).toLocaleString()} × {form.getFieldValue("targetPercent")}%，目标金额：¥{(Number(direction.expectedAmount) * Number(form.getFieldValue("targetPercent") || 0) / 100).toLocaleString()}
+                预期投入：¥{formatAmount(direction.expectedAmount)} × {form.getFieldValue("targetPercent")}%，目标金额：¥{formatAmount(Number(direction.expectedAmount) * Number(form.getFieldValue("targetPercent") || 0) / 100)}
               </Text>
             </Form.Item>
           )}

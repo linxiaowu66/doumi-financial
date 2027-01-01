@@ -49,7 +49,7 @@ export default function StatsCards({
               </Space>
             }
             value={direction?.expectedAmount || 0}
-            precision={isMobile ? 0 : 2}
+            precision={2}
             prefix="¥"
             styles={{
               content: { color: "#1890ff", fontSize: isMobile ? 18 : 24 },
@@ -75,7 +75,7 @@ export default function StatsCards({
               </Space>
             }
             value={totalHoldingCost}
-            precision={isMobile ? 0 : 2}
+            precision={2}
             prefix="¥"
             styles={{
               content: { color: "#52c41a", fontSize: isMobile ? 18 : 24 },

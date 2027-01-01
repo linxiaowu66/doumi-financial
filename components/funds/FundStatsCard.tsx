@@ -166,7 +166,7 @@ export default function FundStatsCard({
               <span style={{ fontSize: isMobile ? 12 : 14 }}>持仓成本价</span>
             }
             value={normalizeZero(stats?.avgCostPrice)}
-            precision={isMobile ? 2 : 4}
+            precision={4}
             prefix="¥"
             styles={{
               content: { color: "#1890ff", fontSize: isMobile ? 16 : 20 },
@@ -179,7 +179,7 @@ export default function FundStatsCard({
               <span style={{ fontSize: isMobile ? 12 : 14 }}>持仓成本</span>
             }
             value={normalizeZero(stats?.holdingCost)}
-            precision={isMobile ? 0 : 2}
+            precision={2}
             prefix="¥"
             styles={{ content: { fontSize: isMobile ? 16 : 20 } }}
           />
@@ -190,7 +190,7 @@ export default function FundStatsCard({
               <span style={{ fontSize: isMobile ? 12 : 14 }}>持仓市值</span>
             }
             value={normalizeZero(stats?.holdingValue)}
-            precision={isMobile ? 0 : 2}
+            precision={2}
             prefix="¥"
             styles={{
               content: { color: "#722ed1", fontSize: isMobile ? 16 : 20 },
@@ -203,7 +203,7 @@ export default function FundStatsCard({
               <span style={{ fontSize: isMobile ? 12 : 14 }}>持仓收益</span>
             }
             value={normalizeZero(stats?.holdingProfit)}
-            precision={isMobile ? 0 : 2}
+            precision={2}
             prefix={
               <span>
                 {normalizeZero(stats?.holdingProfit) >= 0 ? (

@@ -37,6 +37,7 @@ import {
 
 import { useInvestmentConfig } from "@/hooks/use-investment-config";
 import { transactionCashFlows, xirr } from "@/lib/xirr";
+import { formatAmount } from "@/lib/format";
 
 const { Text } = Typography;
 
@@ -345,7 +346,7 @@ export default function FundList({
         const color = profit >= 0 ? "#cf1322" : "#3f8600"; // 正红负绿
         return (
           <span style={{ color }}>
-            {profit >= 0 ? "+" : ""}¥{profit.toLocaleString()}
+            {profit >= 0 ? "+" : ""}¥{formatAmount(profit)}
           </span>
         );
       },
@@ -378,7 +379,7 @@ export default function FundList({
         const color = profit >= 0 ? "#cf1322" : "#3f8600";
         return (
           <span style={{ color }}>
-            {profit >= 0 ? "+" : ""}¥{profit.toLocaleString()}
+            {profit >= 0 ? "+" : ""}¥{formatAmount(profit)}
           </span>
         );
       },
@@ -570,7 +571,7 @@ export default function FundList({
           <Col span={12}>
             <div style={{ fontSize: 12, color: "#999" }}>持仓成本</div>
             <div style={{ fontSize: 14, fontWeight: 500, color: "#1890ff" }}>
-              ¥{stats?.holdingCost?.toLocaleString() || "-"}
+              ¥{stats?.holdingCost !== undefined && stats?.holdingCost !== null ? formatAmount(stats.holdingCost) : "-"}
             </div>
           </Col>
           <Col span={12}>
@@ -578,7 +579,7 @@ export default function FundList({
               {isStock ? "持仓股数" : "持仓份额"}
             </div>
             <div style={{ fontSize: 14, fontWeight: 500 }}>
-              {stats?.holdingShares?.toLocaleString() || "-"}
+              {stats?.holdingShares !== undefined && stats?.holdingShares !== null ? formatAmount(stats.holdingShares) : "-"}
             </div>
           </Col>
           <Col span={12}>
@@ -607,7 +608,7 @@ export default function FundList({
                 const p = Math.abs(raw) < 0.005 ? 0 : raw;
                 return (
                   <span style={{ color: p >= 0 ? "#cf1322" : "#3f8600" }}>
-                    {p >= 0 ? "+" : ""}¥{p.toLocaleString()}
+                    {p >= 0 ? "+" : ""}¥{formatAmount(p)}
                   </span>
                 );
               })()}
@@ -642,7 +643,7 @@ export default function FundList({
               }}
             >
               {stats?.totalProfit !== undefined && stats?.totalProfit !== null
-                ? `${stats.totalProfit >= 0 ? "+" : ""}¥${stats.totalProfit.toLocaleString()}`
+                ? `${stats.totalProfit >= 0 ? "+" : ""}¥${formatAmount(stats.totalProfit)}`
                 : "-"}
             </div>
           </Col>
@@ -825,15 +826,11 @@ export default function FundList({
                             </div>
                             <div>
                               当前投入: ¥
-                              {categoryPositionAlerts
-                                .get(category)!
-                                .currentValue.toLocaleString()}
+                              {formatAmount(categoryPositionAlerts.get(category)!.currentValue)}
                             </div>
                             <div>
                               目标仓位: ¥
-                              {categoryPositionAlerts
-                                .get(category)!
-                                .targetAmount.toLocaleString()}
+                              {formatAmount(categoryPositionAlerts.get(category)!.targetAmount)}
                             </div>
                             <div>
                               超标:{" "}
@@ -877,11 +874,9 @@ export default function FundList({
                           style={{ fontSize: isMobile ? 12 : 14 }}
                         >
                           {isMobile ? "已投入" : "已投入"}: ¥
-                          {categoryHoldingCost.toLocaleString()}
+                          {formatAmount(categoryHoldingCost)}
                           {!isMobile &&
-                            ` / 目标: ¥${Number(
-                              targetAmount,
-                            ).toLocaleString()}${
+                            ` / 目标: ¥${formatAmount(targetAmount)}${
                               targetPercent > 0
                                 ? ` (${Number(targetPercent).toFixed(1)}%)`
                                 : ""
@@ -895,7 +890,7 @@ export default function FundList({
                           style={{ fontSize: isMobile ? 12 : 14 }}
                         >
                           {isMobile ? "当前市值" : "当前市值"}: ¥
-                          {categoryCurrentValue.toLocaleString()}
+                          {formatAmount(categoryCurrentValue)}
                           {!isMobile &&
                             `（占当前方向市值 ${actualPositionPercent.toFixed(1)}%，仅供参考）`}
                         </Text>
@@ -913,10 +908,10 @@ export default function FundList({
                           </Text>
                         )}
                         <Text type="secondary">
-                          已投入: ¥{categoryHoldingCost.toLocaleString()}
+                          已投入: ¥{formatAmount(categoryHoldingCost)}
                         </Text>
                         <Text type="secondary">
-                          当前市值: ¥{categoryCurrentValue.toLocaleString()}
+                          当前市值: ¥{formatAmount(categoryCurrentValue)}
                         </Text>
                         <Text type="secondary">
                           占当前方向市值: {actualPositionPercent.toFixed(1)}%

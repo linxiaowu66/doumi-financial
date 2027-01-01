@@ -22,6 +22,7 @@ import {
 import Link from 'next/link';
 import dayjs from 'dayjs';
 import { InvestmentDirection } from '@/types/investment-direction';
+import { formatAmount } from "@/lib/format";
 
 const { Text } = Typography;
 
@@ -81,7 +82,7 @@ export default function DirectionList({
       dataIndex: 'expectedAmount',
       key: 'expectedAmount',
       align: 'right' as const,
-      render: (amount: number) => `¥${Number(amount).toLocaleString()}`,
+      render: (amount: number) => `¥${formatAmount(amount)}`,
     },
     {
       title: (
@@ -97,7 +98,7 @@ export default function DirectionList({
       dataIndex: 'actualAmount',
       key: 'actualAmount',
       align: 'right' as const,
-      render: (amount: number) => `¥${Number(amount).toLocaleString()}`,
+      render: (amount: number) => `¥${formatAmount(amount)}`,
     },
     {
       title: (

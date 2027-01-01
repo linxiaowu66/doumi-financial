@@ -29,7 +29,7 @@ export default function FundIncome({
           <Statistic
             title={<span style={{ fontSize: isMobile ? 12 : 14 }}>卖出收益</span>}
             value={stats?.totalSellProfit || 0}
-            precision={isMobile ? 0 : 2}
+            precision={2}
             prefix={
               <span>
                 {(stats?.totalSellProfit || 0) >= 0 ? (
@@ -53,7 +53,7 @@ export default function FundIncome({
           <Statistic
             title={<span style={{ fontSize: isMobile ? 12 : 14 }}>现金分红</span>}
             value={stats?.totalDividendCash || 0}
-            precision={isMobile ? 0 : 2}
+            precision={2}
             prefix="¥"
             styles={{
               content: { color: "#52c41a", fontSize: isMobile ? 16 : 20 },
@@ -66,7 +66,7 @@ export default function FundIncome({
               <span style={{ fontSize: isMobile ? 12 : 14 }}>再投资分红</span>
             }
             value={stats?.totalDividendReinvest || 0}
-            precision={isMobile ? 0 : 2}
+            precision={2}
             prefix="¥"
             styles={{
               content: { color: "#1890ff", fontSize: isMobile ? 16 : 20 },

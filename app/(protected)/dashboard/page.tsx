@@ -30,6 +30,7 @@ import { useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import dayjs from "dayjs";
+import { formatAmount } from "@/lib/format";
 
 interface DirectionSummary {
   id: number;
@@ -447,8 +448,8 @@ export default function HomePage() {
             {investmentPlan.actions.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无需要执行的动作" /> : <List size="small" itemLayout={isMobile ? "vertical" : "horizontal"} style={{ marginTop: 10 }} dataSource={investmentPlan.actions} renderItem={(action) => {
               const signal = action.fundId ? fundSignals.find((item) => item.fundId === action.fundId) : null;
               const execution = action.fundId ? signalExecutions[action.fundId] : null;
-              return <List.Item actions={signal && !execution ? [<Button key="execute" size="small" onClick={() => confirmSignalExecution(signal)}>记录执行</Button>, <Button key="skip" size="small" onClick={() => void saveSignalExecution(signal, "SKIPPED", 0)}>跳过</Button>] : execution ? [<Tag key="status" color={execution.status === "SKIPPED" ? "default" : "blue"}>{execution.status === "SKIPPED" ? "已跳过" : `已记录 ¥${execution.executedAmount.toLocaleString()}`}</Tag>] : []}>
-                <List.Item.Meta title={<Space wrap><Tag color={action.kind === "BUY" ? "green" : action.kind === "SELL" ? "red" : "orange"}>{action.kind === "BUY" ? "买入" : action.kind === "SELL" ? "卖出" : "复核"}</Tag><span>{action.title}</span>{action.amount > 0 && <span>¥{action.amount.toLocaleString()}</span>}</Space>} description={action.reason} />
+              return <List.Item actions={signal && !execution ? [<Button key="execute" size="small" onClick={() => confirmSignalExecution(signal)}>记录执行</Button>, <Button key="skip" size="small" onClick={() => void saveSignalExecution(signal, "SKIPPED", 0)}>跳过</Button>] : execution ? [<Tag key="status" color={execution.status === "SKIPPED" ? "default" : "blue"}>{execution.status === "SKIPPED" ? "已跳过" : `已记录 ¥${formatAmount(execution.executedAmount)}`}</Tag>] : []}>
+                <List.Item.Meta title={<Space wrap><Tag color={action.kind === "BUY" ? "green" : action.kind === "SELL" ? "red" : "orange"}>{action.kind === "BUY" ? "买入" : action.kind === "SELL" ? "卖出" : "复核"}</Tag><span>{action.title}</span>{action.amount > 0 && <span>¥{formatAmount(action.amount)}</span>}</Space>} description={action.reason} />
               </List.Item>;
             }} />}
             <div style={{ color: "#999", fontSize: 12, marginTop: 8 }}>规则先于观点：先检查现金安全垫与数据完整性，再按优先级分批执行；这里是决策参考，不会自动下单。</div>

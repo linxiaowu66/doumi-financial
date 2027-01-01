@@ -11,6 +11,7 @@ import {
 import { ClockCircleOutlined, SyncOutlined } from "@ant-design/icons";
 import dayjs from "dayjs";
 import { PendingTransaction, Fund } from "@/types/fund";
+import { formatAmount } from "@/lib/format";
 
 const { Text } = Typography;
 
@@ -45,9 +46,9 @@ export default function PendingTransactionList({
   };
   const content = (transaction: PendingTransaction) =>
     transaction.type === "DIVIDEND"
-      ? `预计 ¥${Number(transaction.applyAmount || 0).toLocaleString()}（${transaction.dividendReinvest ? `红利再投${transaction.applyShares ? ` 约 ${Number(transaction.applyShares)} 份` : ""}` : "现金"}）`
+      ? `预计 ¥${formatAmount(transaction.applyAmount)}（${transaction.dividendReinvest ? `红利再投${transaction.applyShares ? ` 约 ${Number(transaction.applyShares)} 份` : ""}` : "现金"}）`
       : transaction.type === "BUY"
-        ? `¥${Number(transaction.applyAmount).toLocaleString()}`
+        ? `¥${formatAmount(transaction.applyAmount)}`
         : `${Number(transaction.applyShares)}${isStock ? "股" : "份"}`;
 
   const mobileContent = (

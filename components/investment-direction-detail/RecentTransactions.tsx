@@ -13,6 +13,7 @@ import { DollarOutlined } from "@ant-design/icons";
 import dayjs from "dayjs";
 import { ExtendedTransaction, Fund } from "@/types/investment-direction-detail";
 import { useInvestmentConfig } from "@/hooks/use-investment-config";
+import { formatAmount } from "@/lib/format";
 
 const { Text } = Typography;
 
@@ -117,7 +118,7 @@ export default function RecentTransactions({
                               金额
                             </Text>
                             <div style={{ fontSize: 13 }}>
-                              ¥{Number(tx.amount).toLocaleString()}
+                              ¥{formatAmount(tx.amount)}
                             </div>
                           </Col>
                         )}
@@ -196,7 +197,7 @@ export default function RecentTransactions({
                   align: "right" as const,
                   render: (amount: number | undefined) =>
                     amount !== undefined
-                      ? `¥${Number(amount).toLocaleString()}`
+                      ? `¥${formatAmount(amount)}`
                       : "-",
                 },
                 {

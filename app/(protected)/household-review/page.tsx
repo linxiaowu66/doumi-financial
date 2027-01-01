@@ -6,6 +6,7 @@ import { Alert, Button, Card, Col, Empty, Flex, InputNumber, Row, Segmented, Sel
 import { ReloadOutlined, RightOutlined } from "@ant-design/icons";
 import dayjs from "dayjs";
 import { STRESS_PRESETS, stressTest } from "@/lib/stress-test";
+import { formatAmount } from "@/lib/format";
 
 const { Title, Text } = Typography;
 
@@ -24,7 +25,7 @@ type Review = {
 };
 
 const CLASS_LABEL: Record<string, string> = { EQUITY: "权益", FIXED_INCOME: "固收", GOLD: "黄金", OTHER: "其他", CASH_FLOW: "现金流" };
-const yuan = (value: number) => `¥${Math.round(value).toLocaleString("zh-CN")}`;
+const yuan = (value: number) => `¥${formatAmount(value)}`;
 
 const STATUS: Record<CheckStatus, { label: string; color: string; border: string }> = {
   alert: { label: "严重", color: "red", border: "#ff4d4f" },
@@ -34,7 +35,7 @@ const STATUS: Record<CheckStatus, { label: string; color: string; border: string
 };
 
 const LINK_LABEL: Record<string, string> = { "/strategy-center": "去策略中枢", "/household-assets": "去家庭资产", "/dashboard": "去首页计划" };
-const signed = (value: number) => `${value >= 0 ? "+" : "-"}¥${Math.abs(Math.round(value)).toLocaleString("zh-CN")}`;
+const signed = (value: number) => `${value >= 0 ? "+" : "-"}¥${formatAmount(Math.abs(value))}`;
 const profitColor = (value: number) => (value >= 0 ? "#cf1322" : "#3f8600");
 
 export default function HouseholdReviewPage() {

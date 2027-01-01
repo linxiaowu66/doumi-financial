@@ -15,6 +15,7 @@ import {
   Legend,
   ResponsiveContainer,
 } from "recharts";
+import { formatAmount } from "@/lib/format";
 
 interface ProfitChartProps {
   chartData: Array<{
@@ -101,12 +102,12 @@ export default function ProfitChart({
                     return [`${value.toFixed(2)}%`, "累计收益率"];
                   }
                   if (dataKey === "dailyProfit") {
-                    return [`¥${value.toLocaleString()}`, "每日盈亏"];
+                    return [`¥${formatAmount(value)}`, "每日盈亏"];
                   }
                   if (dataKey === "cumulativeProfit") {
-                    return [`¥${value.toLocaleString()}`, "累计盈亏"];
+                    return [`¥${formatAmount(value)}`, "累计盈亏"];
                   }
-                  return [`¥${value.toLocaleString()}`, name];
+                  return [`¥${formatAmount(value)}`, name];
                 }}
                 labelFormatter={(label) => `日期: ${label}`}
               />

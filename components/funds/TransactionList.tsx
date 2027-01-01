@@ -14,6 +14,7 @@ import { PlusOutlined, DeleteOutlined, EditOutlined } from "@ant-design/icons";
 import dayjs from "dayjs";
 import { Transaction, Fund } from "@/types/fund";
 import type { ColumnsType } from "antd/es/table";
+import { formatAmount } from "@/lib/format";
 
 const { Text } = Typography;
 
@@ -87,7 +88,7 @@ export default function TransactionList({
               <Col span={12}>
                 <div style={{ fontSize: 11, color: "#999" }}>买入金额</div>
                 <div style={{ fontSize: 14, fontWeight: 500 }}>
-                  ¥{Number(transaction.amount).toLocaleString()}
+                  ¥{formatAmount(transaction.amount)}
                 </div>
               </Col>
               <Col span={12}>
@@ -170,7 +171,7 @@ export default function TransactionList({
               <Col span={12}>
                 <div style={{ fontSize: 11, color: "#999" }}>卖出金额</div>
                 <div style={{ fontSize: 14 }}>
-                  ¥{Math.abs(Number(transaction.amount)).toLocaleString()}
+                  ¥{formatAmount(Math.abs(Number(transaction.amount)))}
                 </div>
               </Col>
               {transaction.fee > 0 && (
@@ -188,7 +189,7 @@ export default function TransactionList({
               <Col span={12}>
                 <div style={{ fontSize: 11, color: "#999" }}>分红金额</div>
                 <div style={{ fontSize: 14, fontWeight: 500 }}>
-                  ¥{Number(transaction.amount).toLocaleString()}
+                  ¥{formatAmount(transaction.amount)}
                 </div>
               </Col>
               {transaction.dividendReinvest && (
@@ -268,7 +269,7 @@ export default function TransactionList({
       key: "amount",
       align: "center",
       width: 110,
-      render: (amount: number) => `¥${Math.abs(Number(amount)).toLocaleString()}`,
+      render: (amount: number) => `¥${formatAmount(Math.abs(Number(amount)))}`,
     },
     {
       title: "手续费",
