@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
+import { roundFundShares } from '@/lib/fund-shares';
 import { updateActualAmountByFundId } from '@/lib/investment-direction';
 import { getAuthenticatedUserId } from '@/lib/auth-scope';
 
@@ -62,13 +63,16 @@ export async function POST(request: Request) {
     }
 
     const parsedFundId = parseInt(fundId);
-    const owner = await prisma.fund.findFirst({ where: { id: parsedFundId, direction: { userId } }, select: { id: true } });
+    const owner = await prisma.fund.findFirst({ where: { id: parsedFundId, direction: { userId } }, select: { id: true, direction: { select: { type: true } } } });
     if (!owner) return NextResponse.json({ error: '基金不存在' }, { status: 404 });
+    // 基金份额按平台确认规则保留两位小数；股票保持原值
+    const parsedShares = parseFloat(shares);
+    const finalShares = owner.direction.type === 'STOCK' ? parsedShares : roundFundShares(parsedShares);
     const transactionData = {
       fundId: parsedFundId,
       type,
       amount: parseFloat(amount),
-      shares: parseFloat(shares),
+      shares: finalShares,
       price: finalPrice,
       fee: fee ? parseFloat(fee) : 0,
       date: new Date(date),

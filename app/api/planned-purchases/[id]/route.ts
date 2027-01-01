@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
+import { fundBuyShares } from '@/lib/fund-shares';
 import { updateActualAmountByFundId } from '@/lib/investment-direction';
 import { getAuthenticatedUserId } from '@/lib/auth-scope';
 
@@ -73,7 +74,7 @@ export async function POST(
     // 获取计划
     const plan = await prisma.plannedPurchase.findUnique({
       where: { id: parseInt(id) },
-      include: { fund: { include: { direction: { select: { userId: true } } } } },
+      include: { fund: { include: { direction: { select: { userId: true, type: true } } } } },
     });
 
     if (!plan || plan.fund.direction.userId !== userId) {
@@ -81,8 +82,11 @@ export async function POST(
     }
 
     // 计算份额
-    const netAmount = parseFloat(plan.plannedAmount.toString()) - (fee || 0);
-    const shares = netAmount / parseFloat(price);
+    const plannedAmount = parseFloat(plan.plannedAmount.toString());
+    // 基金份额按平台确认规则保留两位小数
+    const shares = plan.fund.direction.type === 'STOCK'
+      ? (plannedAmount - (fee || 0)) / parseFloat(price)
+      : fundBuyShares(plannedAmount, fee || 0, parseFloat(price));
 
     // 创建交易记录
     const transaction = await prisma.transaction.create({

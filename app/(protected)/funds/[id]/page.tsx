@@ -22,6 +22,7 @@ import ExecutePlanModal from "@/components/funds/ExecutePlanModal";
 import NetWorthChart from "@/components/funds/NetWorthChart";
 import FundProfitChart from "@/components/funds/FundProfitChart";
 import FundMetadataCard from "@/components/funds/FundMetadataCard";
+import { fundBuyShares, roundFundShares } from "@/lib/fund-shares";
 
 export default function FundDetailPage({
   params,
@@ -392,8 +393,8 @@ export default function FundDetailPage({
           calculatedShares = values.shares;
           calculatedAmount = values.amount;
         } else {
-          const netAmount = values.amount - (values.fee || 0);
-          calculatedShares = netAmount / values.price;
+          // 基金份额按平台确认规则保留两位小数
+          calculatedShares = fundBuyShares(values.amount, values.fee || 0, values.price);
           calculatedAmount = values.amount;
         }
       } else if (values.type === "SELL") {
@@ -401,12 +402,15 @@ export default function FundDetailPage({
           calculatedAmount = values.amount;
           calculatedShares = -Math.abs(values.shares);
         } else {
-          calculatedAmount = values.shares * values.price - (values.fee || 0);
-          calculatedShares = -Math.abs(values.shares);
+          const sellShares = roundFundShares(Math.abs(values.shares));
+          calculatedAmount = sellShares * values.price - (values.fee || 0);
+          calculatedShares = -sellShares;
         }
       } else if (values.type === "DIVIDEND") {
         calculatedAmount = values.amount || 0;
-        calculatedShares = values.dividendReinvest ? values.dividendShares || 0 : 0;
+        calculatedShares = values.dividendReinvest
+          ? isStock ? values.dividendShares || 0 : roundFundShares(values.dividendShares || 0)
+          : 0;
       }
 
       // 分红净值只用于展示：再投资 = 金额 ÷ 到账份额，现金分红为 0

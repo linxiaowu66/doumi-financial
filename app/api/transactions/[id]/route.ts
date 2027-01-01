@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
+import { fundBuyShares, roundFundShares } from '@/lib/fund-shares';
 import { updateActualAmountByFundId } from '@/lib/investment-direction';
 import { getAuthenticatedUserId } from '@/lib/auth-scope';
 
@@ -71,10 +72,13 @@ export async function PUT(
     if (!Number.isFinite(finalAmount) || !Number.isFinite(finalPrice) || !priceValid || !Number.isFinite(finalFee)) {
       return NextResponse.json({ error: '交易金额、净值和手续费必须是有效数字' }, { status: 400 });
     }
-    const finalShares =
-      type === 'BUY' && oldTransaction.fund.direction.type !== 'STOCK'
-        ? (finalAmount - finalFee) / finalPrice
-        : parseFloat(shares);
+    // 基金份额按平台确认规则保留两位小数；股票保持原值
+    const isStockDirection = oldTransaction.fund.direction.type === 'STOCK';
+    const finalShares = isStockDirection
+      ? parseFloat(shares)
+      : type === 'BUY'
+        ? fundBuyShares(finalAmount, finalFee, finalPrice)
+        : roundFundShares(parseFloat(shares));
 
     const transaction = await prisma.transaction.update({
       where: { id: parseInt(id) },

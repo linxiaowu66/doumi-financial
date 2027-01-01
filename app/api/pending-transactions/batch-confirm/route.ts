@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
+import { fundBuyShares, roundFundShares, roundMoney } from '@/lib/fund-shares';
 import { calculateConfirmDate, getNextWorkday, isWorkday } from '@/lib/workday';
 import { format } from 'date-fns';
 import { getFundNetWorth } from '@/lib/fund-price';
@@ -14,7 +15,7 @@ export async function POST(request: Request) {
     // 1. 获取所有状态为 WAITING 的待确认交易
     const pendingTransactions = await prisma.pendingTransaction.findMany({
       where: { status: 'WAITING', type: { in: ['BUY', 'SELL'] }, fund: { direction: { userId } } },
-      include: { fund: true },
+      include: { fund: { include: { direction: { select: { type: true } } } } },
     });
 
     logs.push(`找到 ${pendingTransactions.length} 条待确认交易`);
@@ -106,12 +107,12 @@ export async function POST(request: Request) {
         const applyAmount = Number(pt.applyAmount);
         const feeRate = Number(pt.fund.defaultBuyFee) / 100; // 0.15% -> 0.0015
         
-        // 净申购金额 = 申请金额 / (1 + 费率)
-        const netAmount = applyAmount / (1 + feeRate);
-        // 手续费 = 申请金额 - 净申购金额
-        const fee = applyAmount - netAmount;
-        // 确认份额 = 净申购金额 / 净值
-        const shares = netAmount / netWorth;
+        const isFund = pt.fund.direction.type !== 'STOCK';
+        // 净申购金额 = 申请金额 / (1 + 费率)；手续费按分四舍五入
+        const rawFee = applyAmount - applyAmount / (1 + feeRate);
+        const fee = isFund ? roundMoney(rawFee) : rawFee;
+        // 确认份额 = (申请金额 - 手续费) / 净值；基金份额保留两位小数
+        const shares = isFund ? fundBuyShares(applyAmount, fee, netWorth) : (applyAmount - fee) / netWorth;
 
         transactionData = {
           ...transactionData,
@@ -128,7 +129,7 @@ export async function POST(request: Request) {
            continue;
         }
 
-        const applyShares = Number(pt.applyShares);
+        const applyShares = pt.fund.direction.type !== 'STOCK' ? roundFundShares(Number(pt.applyShares)) : Number(pt.applyShares);
         const feeRate = Number(pt.fund.defaultSellFee) / 100; // 0.5% -> 0.005
 
         // 赎回总额 = 份额 * 净值
