@@ -53,7 +53,8 @@ async function fetchFundNetWorth(code: string) {
         eastmoneyData.Datas.length > 0
       ) {
         const fund = eastmoneyData.Datas[0];
-        if (fund.NAV) {
+        // 上游偶尔返回其他基金的数据，代码不一致时不采用
+        if (fund.NAV && String(fund.FCODE) === code) {
           return {
             success: true,
             code: fund.FCODE,
@@ -88,6 +89,10 @@ async function fetchFundNetWorth(code: string) {
       fundData = JSON.parse(jsonMatch[1]);
     } catch (parseError) {
       return { success: false, code, error: "解析JSON数据失败" };
+    }
+
+    if (fundData?.fundcode && String(fundData.fundcode) !== code) {
+      return { success: false, code, error: "接口返回了其他基金的数据，未写入" };
     }
 
     if (!fundData || !fundData.dwjz) {
@@ -157,6 +162,7 @@ export async function POST(request: Request) {
           id: true,
           code: true,
           name: true,
+          netWorthDate: true,
         },
       });
 
@@ -164,9 +170,12 @@ export async function POST(request: Request) {
         if (!fund.code) continue;
 
         const result = await fetchFundNetWorth(fund.code);
+        const dateStr = result.success ? result.netWorthDate || null : null;
 
-        if (result.success) {
-          const dateStr = result.netWorthDate || null;
+        if (result.success && dateStr && fund.netWorthDate && dateStr < fund.netWorthDate) {
+          results.netWorthUpdate.failed++;
+          results.netWorthUpdate.errors.push(`基金 ${fund.code}: 接口净值日期 ${dateStr} 早于已保存的 ${fund.netWorthDate}，未写入`);
+        } else if (result.success) {
           await prisma.$transaction([
             prisma.fund.update({
               where: { id: fund.id },

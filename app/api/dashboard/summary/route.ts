@@ -249,7 +249,7 @@ export async function GET() {
       ? new Decimal(annualTarget.targetAmount.toString())
       : new Decimal(0);
     const targetGap = annualTargetAmount.minus(yearProfit);
-    const remainingDays = dayjs(`${currentYear}-12-31`).diff(dayjs(), "day");
+    const remainingDays = dayjs(`${currentYear}-12-31`).diff(dayjs().startOf("day"), "day");
     const requiredReturnRate = totalCurrentValue.greaterThan(0)
       ? targetGap.dividedBy(totalCurrentValue).times(100)
       : new Decimal(0);

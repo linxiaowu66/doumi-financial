@@ -109,9 +109,16 @@ export async function syncFundNavHistory(funds: Array<{ id: number; code: string
           const anchor = await prisma.fundNetWorthHistory.findFirst({
             where: { fundId, adjustedNetWorth: { not: null }, date: { gte: recent[0].date, lte: recent.at(-1)!.date } },
             orderBy: { date: "desc" },
-            select: { date: true, adjustedNetWorth: true },
+            select: { date: true, netWorth: true, adjustedNetWorth: true },
           });
-          if (anchor) rows = buildAdjustedRows(recent, { date: anchor.date, adjusted: Number(anchor.adjustedNetWorth) });
+          if (anchor) {
+            // 历史单位净值不会再变；锚点日与库中不一致说明上游返回了错误数据，跳过以免覆盖
+            const fetched = recent.find((item) => item.date === anchor.date);
+            if (fetched && Math.abs(fetched.unit - Number(anchor.netWorth)) > 0.00005) {
+              throw new Error(`${anchor.date} 单位净值 ${fetched.unit} 与库中 ${Number(anchor.netWorth)} 不一致，已跳过`);
+            }
+            rows = buildAdjustedRows(recent, { date: anchor.date, adjusted: Number(anchor.adjustedNetWorth) });
+          }
         }
         if (rows.length === 0) {
           full ??= await fetchFundNavHistory(code, FULL_HISTORY_PAGE_SIZE);
