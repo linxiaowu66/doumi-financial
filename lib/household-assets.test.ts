@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   buildMonthlyHouseholdHistory,
   cumulativeInsurancePremium,
+  displayedAnnualPolicy,
   formatWanAxis,
   monthAxisAnchor,
   hasAnnualPolicyGap,
@@ -162,4 +163,17 @@ test("backfills the preceding annual term and totals actual premiums", () => {
     { year: 2025, amount: 1200 },
     { year: 2026, amount: 1000 },
   ]);
+});
+
+test("提前续保不替换当期保障，保费从生效当天开始计入", () => {
+  const current = { active: true, startDate: "2026-11-25", maturityDate: "2027-11-24", annualPremium: 1000, premiumPayments: [] };
+  const future = { ...current, startDate: "2027-11-25", maturityDate: "2028-11-24" };
+  const terms = [future, current];
+  for (const date of ["2026-12-02", "2027-11-24"]) {
+    assert.equal(displayedAnnualPolicy(terms, new Date(date)), current);
+    assert.deepEqual(insurancePremiumsByYear("ANNUAL", terms, new Date(date)), [{ year: 2026, amount: 1000 }]);
+  }
+  assert.equal(displayedAnnualPolicy(terms, new Date("2027-11-25")), future);
+  assert.equal(cumulativeInsurancePremium("ANNUAL", terms, new Date("2027-11-25")), 2000);
+  assert.equal(displayedAnnualPolicy(terms, new Date("2025-12-02")), current);
 });

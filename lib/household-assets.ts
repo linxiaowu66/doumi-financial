@@ -1,3 +1,5 @@
+import dayjs from "dayjs";
+
 export function isHouseholdAssetUpdateDue(
   asOfDates: Array<string | Date>,
   now = new Date(),
@@ -187,6 +189,16 @@ export function buildMonthlyHouseholdAllocationHistory(
   });
 }
 
+export function displayedAnnualPolicy<T extends { active: boolean; startDate: string | Date | null; maturityDate: string | Date | null }>(
+  newestFirst: T[], now = new Date(),
+) {
+  const today = dayjs(now);
+  const current = newestFirst.find((policy) => policy.active
+    && (!policy.startDate || !dayjs(policy.startDate).isAfter(today, "day"))
+    && (!policy.maturityDate || !dayjs(policy.maturityDate).isBefore(today, "day")));
+  return current ?? newestFirst.findLast((policy) => policy.active && policy.startDate && dayjs(policy.startDate).isAfter(today, "day")) ?? newestFirst[0];
+}
+
 export function nextAnnualPolicyPeriod(
   maturityDate: string | Date | null,
   now = new Date(),
@@ -232,6 +244,7 @@ export function insurancePremiumsByYear(
   if (mode === "ANNUAL") {
     for (const policy of policies) {
       const start = policy.startDate ? new Date(policy.startDate) : null;
+      if (start && dayjs(start).isAfter(now, "day")) continue;
       add(start && !Number.isNaN(start.getTime()) ? start.getFullYear() : now.getFullYear(), Number(policy.annualPremium));
     }
     return [...totals].map(([year, amount]) => ({ year, amount })).sort((a, b) => a.year - b.year);

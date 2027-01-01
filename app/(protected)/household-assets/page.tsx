@@ -56,6 +56,7 @@ import {
 import {
   HouseholdHistoryPoint,
   cumulativeInsurancePremium,
+  displayedAnnualPolicy,
   hasAnnualPolicyGap,
   insurancePremiumsByYear,
   isAnnualPolicyRenewalDue,
@@ -741,8 +742,9 @@ export default function HouseholdAssetsPage() {
 
   const renderPlanCard = (plan: InsurancePlan) => {
         const latestPolicy = plan.policies[0];
-        const visiblePolicies = plan.mode === "ANNUAL" ? plan.policies.slice(0, 1) : plan.policies;
-        const historicalPolicies = plan.mode === "ANNUAL" ? plan.policies.slice(1) : [];
+        const displayed = plan.mode === "ANNUAL" ? displayedAnnualPolicy(plan.policies) : undefined;
+        const visiblePolicies = displayed ? [displayed] : plan.policies;
+        const allTerms = displayed ? [displayed, ...plan.policies.filter((policy) => policy.id !== displayed.id)] : [];
         const renderPolicyCard = (policy: Policy, stretch = false) => {
           const paid = policy.premiumPayments.find((payment) => payment.year === currentYear);
           const expired = policy.maturityDate ? dayjs(policy.maturityDate).isBefore(dayjs(), "day") : false;
@@ -754,7 +756,7 @@ export default function HouseholdAssetsPage() {
               type="inner"
               size="small"
               style={{ display: "flex", flex: stretch ? 1 : undefined, flexDirection: "column" }}
-              styles={{ body: { display: "flex", flex: 1, flexDirection: "column" } }}
+              styles={{ body: { display: "flex", flex: 1, flexDirection: "column" }, title: { whiteSpace: "normal" } }}
               title={<Flex gap={8} wrap align="center"><span style={{ overflowWrap: "anywhere" }}>{policy.name}</span><Tag color={status === "保障中" ? "success" : status === "待生效" ? "processing" : "default"}>{status}</Tag></Flex>}
               extra={<Space size={4}>
                 <Button type="text" icon={<EditOutlined />} onClick={() => { setHistoryPlanId(null); openPolicy(policy, plan); }} aria-label={`编辑${policy.name}`} />
@@ -765,8 +767,8 @@ export default function HouseholdAssetsPage() {
             >
               <Flex vertical gap={12} style={{ height: "100%" }}>
                 <Row gutter={[12, 12]}>
-                  <Col xs={12}><Statistic title="保额" value={Number(policy.coverageAmount)} precision={0} prefix="¥" valueStyle={{ fontSize: 18 }} /></Col>
-                  <Col xs={12}><Statistic title={plan.mode === "ANNUAL" ? "当期保费" : "年保费"} value={Number(policy.annualPremium)} precision={2} prefix="¥" valueStyle={{ fontSize: 18 }} /></Col>
+                  <Col xs={24} sm={12}><Statistic title="保额" value={Number(policy.coverageAmount)} precision={0} prefix="¥" valueStyle={{ fontSize: 18 }} /></Col>
+                  <Col xs={24} sm={12}><Statistic title={plan.mode === "ANNUAL" ? "当期保费" : "年保费"} value={Number(policy.annualPremium)} precision={2} prefix="¥" valueStyle={{ fontSize: 18 }} /></Col>
                 </Row>
                 <Descriptions size="small" column={1}>
                   <Descriptions.Item label="保险公司">{policy.provider || "未填写"}</Descriptions.Item>
@@ -798,12 +800,12 @@ export default function HouseholdAssetsPage() {
               <Flex vertical gap={12} style={{ flex: 1 }}>
                 <div>
                   <Statistic title="累计缴费" value={cumulativeInsurancePremium(plan.mode, plan.policies)} precision={2} prefix="¥" valueStyle={{ fontSize: 20 }} />
-                  <Text type="secondary" style={{ fontSize: 12 }}>{plan.mode === "LONG_TERM" ? "未单独记录的年度按年保费自动估算" : "按各期实际保费汇总"}</Text>
+                  <Text type="secondary" style={{ fontSize: 12 }}>{plan.mode === "LONG_TERM" ? "未单独记录的年度按年保费自动估算" : "按已开始的保期汇总"}</Text>
                 </div>
                 {visiblePolicies.map((policy) => renderPolicyCard(policy, visiblePolicies.length === 1))}
-                {historicalPolicies.length > 0 && (
+                {allTerms.length > 1 && (
                   <>
-                    <Button block onClick={() => setHistoryPlanId(plan.id)}>查看历年保单（{historicalPolicies.length}）</Button>
+                    <Button block onClick={() => setHistoryPlanId(plan.id)}>查看历年保单（{allTerms.length}）</Button>
                     <Modal
                       title={`历年保单 · ${plan.insuredMember?.name || "未指定成员"} · ${policyType(plan.type)}`}
                       open={historyPlanId === plan.id}
@@ -812,7 +814,7 @@ export default function HouseholdAssetsPage() {
                       width={800}
                       styles={{ body: { maxHeight: "70vh", overflowY: "auto" } }}
                     >
-                      <Flex vertical gap={12}>{historicalPolicies.map((policy) => renderPolicyCard(policy))}</Flex>
+                      <Flex vertical gap={12}>{allTerms.map((policy) => renderPolicyCard(policy))}</Flex>
                     </Modal>
                   </>
                 )}
@@ -820,7 +822,7 @@ export default function HouseholdAssetsPage() {
                   <Row gutter={[8, 8]} style={{ marginTop: "auto" }}>
                     <Col xs={24} sm={12}><Button block icon={<CopyOutlined />} onClick={() => { setDirectCopyPlan(plan); setCopyTargetMemberId(undefined); }}>复制给成员</Button></Col>
                     <Col xs={24} sm={12}><Button block icon={<PlusOutlined />} onClick={() => openAnnualPolicy(plan, "backfill")}>补录往年</Button></Col>
-                    <Col xs={24} sm={12}><Button block icon={<CopyOutlined />} onClick={() => openAnnualPolicy(plan, "renew")}>续保下一年</Button></Col>
+                    <Col xs={24} sm={12}><Button block icon={<CopyOutlined />} onClick={() => openAnnualPolicy(plan, "renew")}>续保（{nextAnnualPolicyPeriod(latestPolicy.maturityDate).startDate.getFullYear()} 年起）</Button></Col>
                     <Col xs={24} sm={12}><Button block icon={<SwapOutlined />} onClick={() => openAnnualPolicy(plan, "replace")}>更换产品</Button></Col>
                   </Row>
                 )}
@@ -861,7 +863,7 @@ export default function HouseholdAssetsPage() {
             </ResponsiveContainer>
           </div>
         ) : <Empty description="暂无保费记录" />}
-        <Text type="secondary" style={{ fontSize: 12 }}>长期险未单独记录的年度按年保费估算，实缴记录优先。</Text>
+        <Text type="secondary" style={{ fontSize: 12 }}>一年期保费在保障开始后计入生效年份。长期险未单独记录的年度按年保费估算，实缴记录优先。</Text>
       </Card>
       <Tabs
         tabBarGutter={16}
@@ -1264,6 +1266,7 @@ export default function HouseholdAssetsPage() {
 
       <Modal title={editingPolicy ? "编辑实际保单" : policyCopyMode === "renew" ? "续保下一年" : policyCopyMode === "replace" ? "更换保险产品" : policyCopyMode === "backfill" ? "补录往年保单" : policyCopyMode === "copy" ? "复制保障给家庭成员" : "添加保险保障"} open={policyOpen} onCancel={closePolicy} onOk={() => policyForm.submit()} confirmLoading={submitting} width={720} forceRender>
         {policyCopyMode === "copy" && <Alert showIcon type="info" message="产品信息已复制，请选择新的被保人并确认保障日期和年保费；原缴费记录不会复制。" style={{ marginBottom: 16 }} />}
+        {policyCopyMode === "renew" && policyPlan?.policies[0]?.maturityDate && <Alert showIcon type="info" message={`已有保单保障至 ${dayjs(policyPlan.policies[0].maturityDate).format("YYYY-MM-DD")}。本次将新增一期；如需更正已有保单，请使用编辑。`} style={{ marginBottom: 16 }} />}
         <Form form={policyForm} layout="vertical" onFinish={async (values) => {
           if (await save(editingPolicy ? "PUT" : "POST", {
             resource: "policy",
