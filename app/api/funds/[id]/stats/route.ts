@@ -45,7 +45,8 @@ export async function GET(
         totalCost = totalCost.plus(amount);
       } else if (tx.type === "SELL") {
         // 卖出：减少份额，计算卖出收益
-        const sellAmount = amount; // 卖出金额（扣除手续费后）
+        // 卖出到账 = 份额 × 净值 − 手续费，与其他收益口径一致
+        const sellAmount = shares.abs().times(new Decimal(tx.price)).minus(new Decimal(tx.fee));
         const sellShares = shares.abs(); // 卖出份额（取绝对值）
         const avgCostAtSell = totalShares.greaterThan(0)
           ? totalCost.dividedBy(totalShares)

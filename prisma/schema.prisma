@@ -355,15 +355,15 @@ model PendingTransaction {
   fundId             Int // 所属基金
   fund               Fund      @relation(fields: [fundId], references: [id], onDelete: Cascade)
   type               String // 交易类型：BUY(买入)、SELL(卖出)、DIVIDEND(分红)
-  applyDate          DateTime // 申请日期；分红时为发放日
+  applyDate          DateTime // 申请日期；自动识别的分红为除息日（旧记录为发放日）
   applyAmount        Decimal?  @db.Decimal(15, 2) // 申请/预计金额
-  applyShares        Decimal?  @db.Decimal(15, 4) // 申请份额（卖出时填）
+  applyShares        Decimal?  @db.Decimal(15, 4) // 申请份额（卖出时填）；分红再投资时为按除息日净值估算的份额
   dividendReinvest   Boolean   @default(false) // 分红是否再投资
   dividendRecordDate DateTime? // 分红权益登记日
   dividendPerShare   Decimal?  @db.Decimal(10, 6) // 每份分红
   sourceKey          String?   @unique // 自动识别来源唯一键，防止重复
   remark             String?   @db.Text
-  status             String    @default("WAITING") // 状态：WAITING(等待确认)、CONFIRMED(已确认转正)
+  status             String    @default("WAITING") // 状态：WAITING(等待确认)、CONFIRMED(已确认转正)、IGNORED(自动识别的分红被用户忽略)
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 

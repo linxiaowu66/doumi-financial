@@ -142,8 +142,8 @@ export async function GET(
         } else if (tx.type === 'DIVIDEND') {
           if (tx.dividendReinvest) {
             state.shares = state.shares.plus(shares);
+            // 再投资份额已计入市值，金额不再计入收益
             state.dividendReinvest = state.dividendReinvest.plus(amount);
-            cumulativeProfit = cumulativeProfit.plus(amount);
           } else {
             state.dividendCash = state.dividendCash.plus(amount);
             cumulativeProfit = cumulativeProfit.plus(amount);
@@ -208,8 +208,8 @@ export async function GET(
           } else if (tx.type === 'DIVIDEND') {
             if (tx.dividendReinvest) {
               state.shares = state.shares.plus(shares);
+              // 再投资份额已计入市值，金额不再计入收益
               state.dividendReinvest = state.dividendReinvest.plus(amount);
-              dailyProfit = dailyProfit.plus(amount);
             } else {
               state.dividendCash = state.dividendCash.plus(amount);
               dailyProfit = dailyProfit.plus(amount);

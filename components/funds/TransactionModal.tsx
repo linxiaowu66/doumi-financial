@@ -11,6 +11,7 @@ import {
   Col,
   Flex,
   Button,
+  Typography,
 } from "antd";
 import { ClockCircleOutlined } from "@ant-design/icons";
 import { FormInstance } from "antd/es/form";
@@ -19,6 +20,7 @@ import { getInvestmentConfig } from "@/lib/investment-type-config";
 import { getCalculator } from "@/lib/fee-calculator";
 
 const { TextArea } = Input;
+const { Text } = Typography;
 
 interface TransactionModalProps {
   open: boolean;
@@ -29,7 +31,6 @@ interface TransactionModalProps {
   isPending: boolean;
   afterThreePM: boolean;
   dividendReinvest: boolean;
-  fetchingHistoryPrice: boolean;
   isMobile: boolean;
   isEditing?: boolean;
   fund?: any;
@@ -44,7 +45,6 @@ export default function TransactionModal({
   form,
   isPending,
   dividendReinvest,
-  fetchingHistoryPrice,
   isMobile,
   isEditing,
   fund,
@@ -54,6 +54,7 @@ export default function TransactionModal({
   const sharesValue = Form.useWatch('shares', form);
   const priceValue = Form.useWatch('price', form);
   const feeValue = Form.useWatch('fee', form);
+  const dividendSharesValue = Form.useWatch('dividendShares', form);
 
   const config = getInvestmentConfig(fund?.direction?.type);
   const isStock = config.type === 'STOCK';
@@ -62,7 +63,8 @@ export default function TransactionModal({
   const autoCalcFeeRef = useRef<number | undefined>(undefined);
 
   useEffect(() => {
-    if (isEditing || !fund) return;
+    // 分红不收手续费，也不自动改金额
+    if (isEditing || !fund || transactionType === 'DIVIDEND') return;
 
     // 股票模式下，股数和价格都必须有值才能计算
     if (isStock && (transactionType === 'BUY' || transactionType === 'SELL')) {
@@ -373,11 +375,10 @@ export default function TransactionModal({
             >
               <Radio.Group
                 onChange={(e) => {
+                  // 两种分红都保留分红金额；现金分红没有份额和净值
                   if (e.target.value === false) {
                     form.setFieldValue("price", undefined);
                     form.setFieldValue("dividendShares", undefined);
-                  } else {
-                    form.setFieldValue("amount", undefined);
                   }
                 }}
               >
@@ -388,52 +389,49 @@ export default function TransactionModal({
 
             {dividendReinvest ? (
               <>
-                <Form.Item
-                  label={`再投资${isStock ? config.unit + '数' : config.unit}`}
-                  name="dividendShares"
-                  rules={[{ required: true, message: `请输入再投资${isStock ? config.unit + '数' : config.unit}` }]}
-                  tooltip={isStock ? `分红后增加的${config.unit}数` : `从支付宝等平台查看分红后增加的${config.unit}`}
-                >
-                  <InputNumber
-                    style={{ width: "100%" }}
-                    min={0}
-                    precision={2}
-                    placeholder={`输入再投资的${isStock ? config.unit + '数' : config.unit}`}
-                  />
-                </Form.Item>
                 <Row gutter={16}>
-                  <Col span={12}>
-                    <Form.Item
-                      label={`当日${config.priceLabel}`}
-                      name="price"
-                      tooltip="系统会根据日期自动获取，也可手动修改"
-                    >
-                      <InputNumber
-                        style={{ width: "100%" }}
-                        min={0}
-                        precision={4}
-                        placeholder="自动获取"
-                        disabled={fetchingHistoryPrice}
-                      />
-                    </Form.Item>
-                  </Col>
-                  <Col span={12}>
+                  <Col xs={24} sm={12}>
                     <Form.Item
                       label="分红金额"
                       name="amount"
-                      tooltip={`根据${isStock ? config.unit + '数和' + config.priceLabel : config.unit + '和' + config.priceLabel}自动计算`}
+                      rules={isStock ? [] : [{ required: true, message: "请输入分红金额" }]}
+                      tooltip="权益登记日持仓 × 每份分红，以到账记录为准"
                     >
                       <InputNumber
                         style={{ width: "100%" }}
                         min={0}
                         precision={2}
-                        placeholder="自动计算"
+                        placeholder="输入分红金额"
                         prefix="¥"
-                        disabled
+                      />
+                    </Form.Item>
+                  </Col>
+                  <Col xs={24} sm={12}>
+                    <Form.Item
+                      label={`到账${isStock ? config.unit + '数' : config.unit + '额'}`}
+                      name="dividendShares"
+                      rules={[{ required: true, message: `请输入到账${isStock ? config.unit + '数' : config.unit + '额'}` }]}
+                      tooltip={isStock ? `分红后增加的${config.unit}数` : `从支付宝等平台查看红利再投资到账的${config.unit}`}
+                    >
+                      <InputNumber
+                        style={{ width: "100%" }}
+                        min={0}
+                        precision={2}
+                        placeholder={`输入到账${isStock ? config.unit + '数' : config.unit + '额'}`}
                       />
                     </Form.Item>
                   </Col>
                 </Row>
+                <Form.Item
+                  label={`折算${config.priceLabel}`}
+                  tooltip="分红金额 ÷ 到账份额，仅用于展示；基金一般按除息日净值折算，日期建议填除息日"
+                >
+                  <Text type="secondary">
+                    {Number(amountValue) > 0 && Number(dividendSharesValue) > 0
+                      ? (Number(amountValue) / Number(dividendSharesValue)).toFixed(4)
+                      : "填写金额和份额后自动计算"}
+                  </Text>
+                </Form.Item>
               </>
             ) : (
               <Form.Item

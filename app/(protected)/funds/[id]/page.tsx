@@ -61,7 +61,6 @@ export default function FundDetailPage({
   const [transactionType, setTransactionType] = useState<string>("BUY");
   const [currentPrice, setCurrentPrice] = useState<number>(0); // 当前净值
   const [fetchingPrice, setFetchingPrice] = useState(false); // 正在获取净值
-  const [fetchingHistoryPrice, setFetchingHistoryPrice] = useState(false); // 正在获取历史净值
   const [isMobile, setIsMobile] = useState(false); // 移动端检测
   const [form] = Form.useForm();
   const [planForm] = Form.useForm();
@@ -75,8 +74,6 @@ export default function FundDetailPage({
 
   // 监听分红类型，用于动态显示/隐藏净值字段
   const dividendReinvest = Form.useWatch("dividendReinvest", form);
-  const dividendShares = Form.useWatch("dividendShares", form); // 监听再投资份数
-  const dividendDate = Form.useWatch("date", form); // 监听交易日期
   const isPending = Form.useWatch("isPending", form); // 监听是否为待确认模式
   const afterThreePM = Form.useWatch("afterThreePM", form); // 监听是否为15:00后
 
@@ -166,51 +163,6 @@ export default function FundDetailPage({
     [fundId, fund?.code, isStock],
   );
 
-  // 获取指定日期的历史净值
-  const fetchHistoricalPrice = useCallback(
-    async (code: string, date: string) => {
-      setFetchingHistoryPrice(true);
-      try {
-        const response = await fetch(
-          `/api/fund-price-history?code=${code}&date=${date}`,
-        );
-        const data = await response.json();
-
-        if (response.ok && data.netWorth) {
-          // 如果使用的是最近交易日的净值，显示提示信息
-          if (data.matchType === "nearest" && data.message) {
-            message.info(data.message);
-          }
-          return {
-            netWorth: parseFloat(data.netWorth),
-            date: data.date,
-            matchType: data.matchType,
-          };
-        } else {
-          const errorMsg =
-            data.error || `无法获取该日期的${isStock ? "价格" : "净值"}数据`;
-          if (data.availableDates && data.availableDates.length > 0) {
-            message.warning(
-              `${errorMsg}。最近的可用日期：${data.availableDates
-                .slice(0, 3)
-                .join(", ")}`,
-            );
-          } else {
-            message.warning(errorMsg);
-          }
-          return null;
-        }
-      } catch (error) {
-        console.error(`获取历史${isStock ? "价格" : "净值"}失败:`, error);
-        message.warning(`获取历史${isStock ? "价格" : "净值"}失败`);
-        return null;
-      } finally {
-        setFetchingHistoryPrice(false);
-      }
-    },
-    [isStock],
-  );
-
   // 加载基金详情
   const loadSystemSettings = useCallback(async () => {
     try {
@@ -295,55 +247,6 @@ export default function FundDetailPage({
     }
   }, [currentPrice, loadTransactions]);
 
-  // 当分红再投资时，监听日期和份数变化，自动获取净值并计算分红金额
-  useEffect(() => {
-    const autoCalculateDividendAmount = async () => {
-      // 只在分红再投资模式下触发
-      if (
-        transactionType === "DIVIDEND" &&
-        dividendReinvest &&
-        dividendDate &&
-        dividendShares &&
-        dividendShares > 0 &&
-        fund?.code
-      ) {
-        const dateStr = dayjs(dividendDate).format("YYYY-MM-DD");
-        const result = await fetchHistoricalPrice(fund.code, dateStr);
-
-        if (result) {
-          // 计算分红金额 = 份数 × 净值
-          const amount = dividendShares * result.netWorth;
-          form.setFieldsValue({
-            price: result.netWorth,
-            amount: amount,
-          });
-
-          // 只在精确匹配时显示成功消息
-          if (result.matchType === "exact") {
-            message.success(
-              `已获取 ${dateStr} ${isStock ? "价格" : "净值"}：¥${result.netWorth.toFixed(
-                4,
-              )}，计算分红金额：¥${amount.toFixed(2)}`,
-            );
-          } else {
-            message.success(`计算分红金额：¥${amount.toFixed(2)}`);
-          }
-        }
-      }
-    };
-
-    autoCalculateDividendAmount();
-  }, [
-    transactionType,
-    dividendReinvest,
-    dividendDate,
-    dividendShares,
-    fund?.code,
-    fetchHistoricalPrice,
-    form,
-    isStock,
-  ]);
-
   // 打开交易弹窗
   const handleOpenModal = (type: string) => {
     setTransactionType(type);
@@ -401,6 +304,7 @@ export default function FundDetailPage({
       type: "DIVIDEND",
       date: dayjs(pending.applyDate),
       amount: Number(pending.applyAmount || 0),
+      dividendShares: pending.applyShares ? Number(pending.applyShares) : undefined,
       dividendReinvest: pending.dividendReinvest || false,
       remark: pending.remark,
     });
@@ -501,15 +405,17 @@ export default function FundDetailPage({
           calculatedShares = -Math.abs(values.shares);
         }
       } else if (values.type === "DIVIDEND") {
-        calculatedAmount = values.amount;
-        if (values.dividendReinvest) {
-          calculatedShares = values.dividendShares || 0;
-          if (!calculatedAmount && values.price) {
-            calculatedAmount = calculatedShares * values.price;
-          }
-        } else {
-          calculatedShares = 0;
-        }
+        calculatedAmount = values.amount || 0;
+        calculatedShares = values.dividendReinvest ? values.dividendShares || 0 : 0;
+      }
+
+      // 分红净值只用于展示：再投资 = 金额 ÷ 到账份额，现金分红为 0
+      let submitPrice = values.price;
+      if (values.type === "DIVIDEND") {
+        submitPrice =
+          values.dividendReinvest && calculatedShares > 0 && calculatedAmount > 0
+            ? Number((calculatedAmount / calculatedShares).toFixed(4))
+            : 0;
       }
 
       const payload = {
@@ -517,10 +423,7 @@ export default function FundDetailPage({
         type: values.type,
         amount: calculatedAmount,
         shares: calculatedShares,
-        price:
-          values.type === "DIVIDEND" && !values.dividendReinvest
-            ? 0
-            : values.price,
+        price: submitPrice,
         fee: values.fee || 0,
         date: values.date.toISOString(),
         dividendReinvest: values.dividendReinvest || false,
@@ -822,7 +725,6 @@ export default function FundDetailPage({
           isPending={isPending}
           afterThreePM={afterThreePM}
           dividendReinvest={dividendReinvest}
-          fetchingHistoryPrice={fetchingHistoryPrice}
           isMobile={isMobile}
           isEditing={!!editingTransactionId}
           fund={fund}

@@ -5,7 +5,7 @@ import { updateInvestmentDirectionActualAmount } from "@/lib/investment-directio
 import prisma from "@/lib/prisma";
 import { isStockCode } from "@/lib/fund-price";
 import { isWorkday } from "@/lib/workday";
-import { detectYesterdayFundDividends } from "@/lib/fund-dividend";
+import { detectRecentFundDividends } from "@/lib/fund-dividend";
 import { buildFundSignalResult } from "@/lib/fund-signal-engine";
 import { syncFundMetadata } from "@/lib/sync-fund-metadata";
 import { syncIndexValuations } from "@/lib/sync-index-valuation";
@@ -144,9 +144,9 @@ export async function POST(request: Request) {
       dailyProfit: { success: 0, failed: 0, errors: [] as string[] },
     };
 
-    // 凌晨任务检查上海时区前一日到账的基金分红，只生成待确认记录
+    // 凌晨任务检查上海时区最近 30 天发放的基金分红（漏抓的会补上），只生成待确认记录
     try {
-      results.dividendDetection = await detectYesterdayFundDividends();
+      results.dividendDetection = await detectRecentFundDividends();
     } catch (error) {
       results.dividendDetection.errors.push(
         error instanceof Error ? error.message : "分红检测失败",

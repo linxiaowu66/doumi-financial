@@ -37,12 +37,13 @@ export async function POST(request: Request) {
       );
     }
 
-    // 对于现金分红，price可以为0（因为不需要净值）
-    // 对于其他类型，price必须有效
+    // 分红的净值只用于展示（现金分红为 0，再投资为 金额 ÷ 份额），允许为 0；其他类型必须大于 0
     let finalPrice = 0;
-    if (type === 'DIVIDEND' && !dividendReinvest) {
-      // 现金分红：price设为0
-      finalPrice = 0;
+    if (type === 'DIVIDEND') {
+      finalPrice = price === undefined || price === null || price === '' ? 0 : parseFloat(price);
+      if (!Number.isFinite(finalPrice) || finalPrice < 0) {
+        return NextResponse.json({ error: '净值不能为负数' }, { status: 400 });
+      }
     } else {
       // 其他类型：price必须有效
       if (price === undefined || price === null) {

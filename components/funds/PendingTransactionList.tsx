@@ -45,7 +45,7 @@ export default function PendingTransactionList({
   };
   const content = (transaction: PendingTransaction) =>
     transaction.type === "DIVIDEND"
-      ? `预计 ¥${Number(transaction.applyAmount || 0).toLocaleString()}（${transaction.dividendReinvest ? "红利再投" : "现金"}）`
+      ? `预计 ¥${Number(transaction.applyAmount || 0).toLocaleString()}（${transaction.dividendReinvest ? `红利再投${transaction.applyShares ? ` 约 ${Number(transaction.applyShares)} 份` : ""}` : "现金"}）`
       : transaction.type === "BUY"
         ? `¥${Number(transaction.applyAmount).toLocaleString()}`
         : `${Number(transaction.applyShares)}${isStock ? "股" : "份"}`;

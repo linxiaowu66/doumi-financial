@@ -64,9 +64,11 @@ export async function PUT(
     }
 
     const finalAmount = parseFloat(amount);
-    const finalPrice = parseFloat(price);
+    // 分红的净值只用于展示，允许为 0（现金分红）
+    const finalPrice = type === 'DIVIDEND' && (price === undefined || price === null || price === '') ? 0 : parseFloat(price);
     const finalFee = fee ? parseFloat(fee) : 0;
-    if (!Number.isFinite(finalAmount) || !Number.isFinite(finalPrice) || finalPrice <= 0 || !Number.isFinite(finalFee)) {
+    const priceValid = type === 'DIVIDEND' ? finalPrice >= 0 : finalPrice > 0;
+    if (!Number.isFinite(finalAmount) || !Number.isFinite(finalPrice) || !priceValid || !Number.isFinite(finalFee)) {
       return NextResponse.json({ error: '交易金额、净值和手续费必须是有效数字' }, { status: 400 });
     }
     const finalShares =
